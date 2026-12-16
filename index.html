@@ -64,8 +64,8 @@ button.sm{min-height:36px;padding:4px 10px;font-size:14px}
 .seg{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .seg button{flex:1}
 .seg button.on{background:var(--br);color:#fff;border-color:var(--br)}
-nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);padding-bottom:env(safe-area-inset-bottom);z-index:5}
-nav button{border:0;border-radius:0;background:none;min-height:60px;font-size:14px;color:var(--mut);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(6,1fr);padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav button{border:0;border-radius:0;background:none;min-height:60px;font-size:13px;line-height:1.15;padding:4px 2px;color:var(--mut);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 nav button svg{width:22px;height:22px}
 nav button.on{color:var(--br2);font-weight:600;box-shadow:inset 0 3px 0 var(--amb)}
 .falt{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
@@ -82,7 +82,9 @@ nav button.on{color:var(--br2);font-weight:600;box-shadow:inset 0 3px 0 var(--am
 .grid2{display:grid;gap:12px}
 @media(min-width:900px){.grid2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .ing [data-v=nuevo],.ing [data-diag],.ing #ff button[type=submit],.ing #ff input[type=file],.noadm [data-edit],.noadm [data-del],.noadm #delf{display:none!important}
-.ing nav{grid-template-columns:repeat(4,1fr)}
+.ayu [data-tipo=entrega],.ayu [data-diag],.ayu #ff button[type=submit],.ayu #ff label.cam,.ayu #ff label.gal,.ayu #ff label.pcam,.ayu #ff label.scanb,.ayu #addpb,.ayu #addp,.ayu #nuevap{display:none!important}
+.ing nav{grid-template-columns:repeat(5,1fr)}
+.ing .soloreg,.noadm .soloadm{display:none!important}
 .idlum{background:color-mix(in srgb,var(--amb) 22%,var(--card));border:1px solid var(--amb);border-radius:10px;padding:10px 12px;margin:6px 0 4px;font-size:15px}.idlum b{font-size:22px;letter-spacing:.5px;margin-left:4px}.idlum span{display:block;font-size:13px}
 @media(max-width:600px){header{gap:8px}header h1{font-size:16px}#quien{display:none}header .sm{min-height:34px;padding:4px 8px;font-size:13px}}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px;vertical-align:-1px}
@@ -115,7 +117,8 @@ nav button.on{color:var(--br2);font-weight:600;box-shadow:inset 0 3px 0 var(--am
 <button data-v="inicio" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>En taller</button>
 <button data-v="vales"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>Vales</button>
 <button data-v="nuevo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Nuevo vale</button>
-<button data-v="pedido"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>Piezas</button>
+<button data-v="pedido"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>Pedido</button>
+<button data-v="almacen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8l9-5 9 5v12H3z"/><path d="M7 20v-7h10v7M7 16h10"/></svg>Almacén</button>
 <button data-v="reporte"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>% Falla</button>
 </nav>
 <div id="modal"><div class="in" id="min"></div></div>
@@ -123,7 +126,7 @@ nav button.on{color:var(--br2);font-weight:600;box-shadow:inset 0 3px 0 var(--am
 <script>
 window.ERRS=[];
 window.onerror=function(m,src,l,c){window.ERRS.push(String(m)+' (línea '+l+', col '+c+')');var v=document.getElementById('view');if(v&&window.APP_OK)v.insertAdjacentHTML('afterbegin','<div class="status">Error: '+String(m).replace(/</g,'&lt;')+'</div>');};
-setTimeout(function(){if(!window.APP_OK){var v=document.getElementById('view');if(v)v.innerHTML='<div class="status"><b>La app no arrancó (v10).</b><br>Detalle: '+(window.ERRS.join(' | ').replace(/</g,'&lt;')||'sin mensaje de error')+'<br>Saca una foto de este recuadro y mándala.</div>';}},8000);
+setTimeout(function(){if(!window.APP_OK){var v=document.getElementById('view');if(v)v.innerHTML='<div class="status"><b>La app no arrancó (v12).</b><br>Detalle: '+(window.ERRS.join(' | ').replace(/</g,'&lt;')||'sin mensaje de error')+'<br>Saca una foto de este recuadro y mándala.</div>';}},8000);
 </script>
 <script src="config.js"></script>
 <script src="app.js"></script>

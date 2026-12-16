@@ -42,13 +42,15 @@ function render(){
   if(view==='vales')V.innerHTML=vVales();
   if(view==='nuevo')V.innerHTML=vNuevo();
   if(view==='pedido')V.innerHTML=vPedido();
+  if(view==='almacen')V.innerHTML=vAlmacen();
   if(view==='reporte')V.innerHTML=vReporte();
 }
 function vInicio(t){
   const rows=Object.entries(t.s).filter(([,n])=>n!==0).sort((a,b)=>b[1]-a[1]);
   const dPor={};for(const f of fichas)if(f.estado!=='Entregada')dPor[f.codigo]=(dPor[f.codigo]||0)+1;
   const pend=sortVales(vales).filter(v=>{const p=progreso(v);return p&&p.dg<p.tot}).slice(0,6);
-  return `<h2>Lo que hay en taller</h2>
+  const bajos=stockBajo();
+  return `${bajos.length?`<button class="warn" data-go="almacen" style="width:100%;text-align:left;font:inherit;cursor:pointer;margin-bottom:12px"><b>Stock bajo en el almacén:</b> ${bajos.slice(0,4).map(c=>esc((c.np||c.desc)+' ('+stockDe(c.id)+')')).join(', ')}${bajos.length>4?' y '+(bajos.length-4)+' más':''}. Toca para ver.</button>`:''}<h2>Lo que hay en taller</h2>
   <div class="kpis"><div class="kpi a"><b>${t.enTaller}</b><span>en taller</span></div><div class="kpi r"><b>${t.porDiag}</b><span>por diagnosticar</span></div><div class="kpi g"><b>${t.diag}</b><span>diagnosticadas</span></div><div class="kpi"><b>${t.falt}</b><span>piezas faltantes</span></div></div>
   <div class="grid2"><div class="card"><h3 style="margin-top:0">Por modelo</h3><table><thead><tr><th>Código</th><th>Modelo</th><th class="n">En taller</th><th class="n">Diag.</th></tr></thead><tbody>
   ${rows.map(([c,n])=>`<tr><td>${esc(c)}</td><td class="mut">${esc(fam(c))}</td><td class="n"><b>${n}</b></td><td class="n" style="color:${(dPor[c]||0)>=n?'var(--grn)':'var(--red)'}">${dPor[c]||0}</td></tr>`).join('')||'<tr><td colspan="4" class="mut">Aún no hay vales.</td></tr>'}
@@ -76,6 +78,7 @@ function itemHTML(i,k){return `<div class="item" data-i="${k}"><div class="row">
 <label>Observación</label><input data-k="obs" value="${esc(i.obs)}">
 <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-k="pieza" ${i.pieza?'checked':''} style="width:22px;min-height:22px"> Es repuesto o pieza suelta (no se cuenta como luminaria)</label></div>`}
 function vNuevo(){
+  if(draft&&USR&&USR.rol==='ayudante'&&!draft.id&&draft.tipo!=='recepcion'){draft.tipo='recepcion';draft.numero=nextNum('recepcion')}
   if(!draft)draft={tipo:'recepcion',numero:nextNum('recepcion'),fecha:today(),ot:'',proyecto:'Cochabamba',taller:'Cochabamba',persona:'',diagnostico:'',items:[{cant:1,codigo:'',detalle:'',obs:''}],fotoId:'',fotos:[]};
   const d=draft,e=d.tipo==='entrega';
   return `<h2>${d.id?'Editar vale':'Nuevo vale'}</h2>
@@ -85,7 +88,7 @@ function vNuevo(){
   <label>${e?'Recibido por':'Entregado por'}</label><input name="persona" value="${esc(d.persona)}" placeholder="Nombre / empresa">
   <h3>Ítems</h3><div id="its">${d.items.map(itemHTML).join('')}</div><button type="button" class="sm" id="addi">+ Agregar ítem</button>
   <label>Diagnóstico</label><textarea name="diagnostico">${esc(d.diagnostico)}</textarea>
-  <label>Fotos de recepción: cómo llegan las luminarias y el vale en papel</label><div class="ph" id="ph-vale">${[d.fotoId,...(d.fotos||[])].filter(Boolean).map(id=>`<img src="${IMG(id)}" alt="Foto">`).join('')}${thumbsPend('vale').replace(/<img /g,'<img class="nueva" ')}</div><div class="cams">${camBtn('vale','Tomar foto',true)}</div><div class="mut">Se guardan en Drive: Taller ${esc(tallerDe(d))} → OT → Recepción.</div>
+  <label>Fotos de recepción: cómo llegan las luminarias y el vale en papel</label><div class="ph" id="ph-vale">${[d.fotoId,...(d.fotos||[])].filter(Boolean).map(id=>`<img src="${IMG(id)}" alt="Foto">`).join('')}${thumbsPend('vale').replace(/<img /g,'<img class="nueva" ')}</div><div class="cams">${camBtn('vale','Tomar foto',true)}</div><div class="mut">Se guardan en Drive: Taller PRAhA Bolivia → Taller ${esc(tallerDe(d))} → Folio → Recepción.</div>
   <div class="btns"><button class="p" type="submit">Guardar vale</button>${d.id?'<button type="button" id="cancel">Cancelar</button>':''}</div></form>
   <datalist id="dlc">${[...new Set([...CODIGOS,...Object.keys(stock())])].map(c=>`<option value="${esc(c)}">`).join('')}</datalist>`;
 }
@@ -133,12 +136,77 @@ function excelReporte(){
 function vPedido(){
   const L=lineasPedido();const tot=L.reduce((a,l)=>a+l.cant,0);
   return `<h2>Pedido de piezas</h2><p class="mut">Suma de las piezas faltantes de cada diagnóstico (sin las luminarias ya entregadas), en el formato de la OT de México.</p>
-  <div class="card scroll"><table><thead><tr><th class="n">No</th><th>NP</th><th>Descripción</th><th>Marca</th><th class="n">Cant.</th></tr></thead><tbody>
-  ${L.map((l,i)=>`<tr><td class="n">${i+1}</td><td>${l.np?`<b>${esc(l.np)}</b>`:'<span class="pill r">NP pendiente</span>'}</td><td>${esc(l.desc)}<div class="mut" style="font-size:13px">${l.det.map(d=>esc((d.id||d.serie||'s/ID')+' ('+d.modelo+')'+(d.n>1?' ×'+d.n:''))).join(', ')}</div>${l.fotos.length?`<div class="ph" style="margin-top:4px">${l.fotos.slice(0,6).map(id=>`<img src="${IMG(id)}" alt="Foto" data-big="${esc(id)}" style="width:48px;height:48px">`).join('')}</div>`:''}</td><td>${esc(l.marca)}</td><td class="n"><b>${l.cant}</b></td></tr>`).join('')||'<tr><td colspan="5" class="mut">Todavía no hay piezas marcadas. Se marcan al diagnosticar una luminaria.</td></tr>'}
-  </tbody>${L.length?`<tfoot><tr><th colspan="4">Total</th><th class="n">${tot}</th></tr></tfoot>`:''}</table></div>
+  <div class="card scroll"><table><thead><tr><th class="n">No</th><th>NP</th><th>Descripción</th><th>Marca</th><th class="n">Cant.</th><th class="n">En almacén</th></tr></thead><tbody>
+  ${L.map((l,i)=>`<tr><td class="n">${i+1}</td><td>${l.np?`<b>${esc(l.np)}</b>`:'<span class="pill r">NP pendiente</span>'}</td><td>${esc(l.desc)}<div class="mut" style="font-size:13px">${l.det.map(d=>esc((d.id||d.serie||'s/ID')+' ('+d.modelo+')'+(d.n>1?' ×'+d.n:''))).join(', ')}</div>${l.fotos.length?`<div class="ph" style="margin-top:4px">${l.fotos.slice(0,6).map(id=>`<img src="${IMG(id)}" alt="Foto" data-big="${esc(id)}" style="width:48px;height:48px">`).join('')}</div>`:''}</td><td>${esc(l.marca)}</td><td class="n"><b>${l.cant}</b></td><td class="n">${l.key.indexOf('cat:')===0?stockDe(l.key.slice(4)):'—'}</td></tr>`).join('')||'<tr><td colspan="5" class="mut">Todavía no hay piezas marcadas. Se marcan al diagnosticar una luminaria.</td></tr>'}
+  </tbody>${L.length?`<tfoot><tr><th colspan="4">Total</th><th class="n">${tot}</th><th></th></tr></tfoot>`:''}</table></div>
   ${L.some(l=>!l.np)?'<p class="mut">Las piezas con <b>NP pendiente</b> no tienen número de parte todavía. Puedes completarlo en la pestaña Catalogo de la hoja de cálculo.</p>':''}
   <div class="btns"><button class="p" id="xlsp">Descargar pedido en Excel</button><button id="pdfp">Descargar pedido en PDF</button></div>`;
 }
+
+/* ---------- almacén de piezas ---------- */
+var buscarCat=t=>{t=String(t||'').trim().toLowerCase();if(!t)return null;return catalogo.find(c=>((c.np||'NP pendiente')+' · '+c.desc).toLowerCase()===t)||catalogo.find(c=>c.np&&c.np.toLowerCase()===t)||(catalogo.filter(c=>((c.np||'')+' '+c.desc+' '+(c.marca||'')).toLowerCase().includes(t)).length===1?catalogo.find(c=>((c.np||'')+' '+c.desc+' '+(c.marca||'')).toLowerCase().includes(t)):null)};
+const stockDe=id=>movimientos.reduce((a,m)=>a+(m.cat===id?m.cant:0),0);
+const necesitan=()=>{const m={};for(const f of fichas)if(!/^(Reparada|Entregada|Sin reparación)$/.test(f.estado||''))for(const [k,n] of Object.entries(f.faltantes||{}))if(k.indexOf('cat:')===0)m[k.slice(4)]=(m[k.slice(4)]||0)+(Number(n)||0);return m};
+const esBajo=c=>{const st=stockDe(c.id);return (c.min!==''&&c.min!=null&&!isNaN(c.min)&&st<=Number(c.min))||st<0};
+const stockBajo=()=>catalogo.filter(c=>esBajo(c)&&(c.min!==''||stockDe(c.id)<0));
+let almTodo=false,almBus='';
+function vAlmacen(){
+  const nec=necesitan();const usados=new Set(movimientos.map(m=>m.cat));
+  const q=almBus.toLowerCase();
+  const lista=catalogo.filter(c=>(almTodo||usados.has(c.id)||nec[c.id]||(c.min!==''&&c.min!=null))&&(!q||(c.np+' '+c.desc+' '+(c.marca||'')).toLowerCase().includes(q)))
+    .sort((a,b)=>(esBajo(b)-esBajo(a))||((a.np?0:1)-(b.np?0:1))||String(a.desc).localeCompare(String(b.desc)));
+  const bajos=stockBajo();const rec=movimientos.slice().sort((a,b)=>b.creado-a.creado).slice(0,12);
+  const est=c=>{const st=stockDe(c.id),n=nec[c.id]||0;const k=esBajo(c)?'r':n>st?'e':st>0?'g':'';return k?`<span class="pill ${k}" title="${k==='r'?'Stock bajo':k==='e'?'No alcanza para lo diagnosticado':'OK'}"><b>${st}</b></span>`:`<b>${st}</b>`};
+  return `<h2>Almacén de piezas</h2>
+  ${bajos.length?`<div class="warn"><b>${bajos.length} pieza${bajos.length>1?'s':''} con stock bajo.</b> Están arriba en la lista, en rojo.</div>`:''}
+  <div class="btns soloreg" style="margin-top:0"><button class="p" id="lleg">Registrar llegada de piezas</button><button class="soloadm" id="inv0">Inventario inicial</button></div>
+  <p class="mut">Stock = lo que llegó − lo usado en reparaciones. <b>Necesitan</b> = piezas anotadas en diagnósticos que aún no están reparadas. Rojo = stock bajo, ámbar = no alcanza para lo diagnosticado. Toca una pieza para ver sus movimientos${USR&&USR.rol==='admin'?', poner el mínimo o corregir el conteo':''}.</p>
+  <div class="srow"><input id="almq" placeholder="Buscar por NP o descripción" value="${esc(almBus)}" autocomplete="off"><button class="sm" id="almtodo">${almTodo?'Solo con movimiento':'Ver todo el catálogo'}</button></div>
+  <div class="card scroll" style="margin-top:8px"><table><thead><tr><th>NP</th><th>Descripción</th><th class="n">Stock</th><th class="n">Mín.</th><th class="n">Necesitan</th></tr></thead><tbody>
+  ${lista.map(c=>`<tr data-pieza="${esc(c.id)}" style="cursor:pointer${esBajo(c)?';background:color-mix(in srgb,var(--red) 10%,transparent)':''}"><td>${c.np?`<b>${esc(c.np)}</b>`:'<span class="pill r">NP pendiente</span>'}</td><td>${esc(c.desc)}${c.marca?` <span class="mut">· ${esc(c.marca)}</span>`:''}</td><td class="n">${est(c)}</td><td class="n">${c.min===''||c.min==null?'—':esc(c.min)}</td><td class="n">${nec[c.id]||''}</td></tr>`).join('')||'<tr><td colspan="5" class="mut">Todavía no hay piezas en el almacén. Registra la llegada del pedido o el inventario inicial.</td></tr>'}
+  </tbody></table></div>
+  <h3>Últimos movimientos</h3>${rec.length?`<div class="card scroll"><table><thead><tr><th>Fecha</th><th>Movimiento</th><th>Pieza</th><th class="n">Cant.</th></tr></thead><tbody>${rec.map(movRow).join('')}</tbody></table></div>`:'<p class="mut">Sin movimientos todavía.</p>'}`;
+}
+const movRow=m=>`<tr><td>${esc(fFecha(m.fecha))}</td><td>${esc(m.tipo)}${m.ref?`<div class="mut" style="font-size:13px">${esc(m.ref)}</div>`:''}${m.persona?`<div class="mut" style="font-size:13px">${esc(m.persona)}</div>`:''}</td><td>${esc(m.np||'')} ${esc(m.desc||'')}${m.fotos&&m.fotos.length?`<div class="ph">${m.fotos.map(id=>`<img src="${IMG(id)}" alt="Foto" data-big="${esc(id)}" style="width:48px;height:48px">`).join('')}</div>`:''}</td><td class="n" style="color:${m.cant<0?'var(--red)':'var(--grn)'}"><b>${m.cant>0?'+':''}${m.cant}</b></td></tr>`;
+function vPieza(id){
+  const c=catPor(id);if(!c)return;const st=stockDe(id),n=necesitan()[id]||0;const adm=USR&&USR.rol==='admin';
+  const ms=movimientos.filter(m=>m.cat===id).sort((a,b)=>b.creado-a.creado);
+  openModal(`<h2>${esc(c.np||'NP pendiente')}</h2><p>${esc(c.desc)}${c.marca?' · '+esc(c.marca):''}</p>
+  <div class="kpis"><div class="kpi ${esBajo(c)?'r':'g'}"><b>${st}</b><span>en almacén</span></div><div class="kpi"><b>${n}</b><span>necesitan (sin reparar)</span></div></div>
+  ${adm?`<div class="card"><label>Stock mínimo (avisa cuando quede esto o menos)</label><div class="srow"><input id="pmin" type="number" min="0" inputmode="numeric" value="${c.min===''||c.min==null?'':esc(c.min)}" placeholder="Sin mínimo"><button class="sm p" id="pminok" data-cat="${esc(id)}">Guardar</button></div>
+  <label>Conteo físico: cuántas hay de verdad</label><div class="srow"><input id="preal" type="number" min="0" inputmode="numeric" placeholder="${st}"><button class="sm" id="prealok" data-cat="${esc(id)}">Corregir stock</button></div></div>`:''}
+  <h3>Movimientos</h3>${ms.length?`<div class="scroll"><table><tbody>${ms.map(m=>movRow(m).replace('</tr>',adm&&!/^Uso /.test(m.ref)?`<td><button class="sm d" data-delmov="${esc(m.id)}">Borrar</button></td></tr>`:'<td></td></tr>')).join('')}</tbody></table></div>`:'<p class="mut">Sin movimientos.</p>'}
+  <div class="btns"><button data-close>Cerrar</button></div>`);
+}
+function vLlegada(tipo,lineas){
+  for(const k in PEND)if(k==='lleg')delete PEND[k];
+  const inv=tipo==='Inventario inicial';const FL=[];
+  openModal(`<h2>${inv?'Inventario inicial del almacén':'Llegada de piezas'}</h2><p class="mut">${inv?'Anota las piezas que ya tienes en el taller hoy.':'Anota lo que llegó del pedido. Se suma al almacén.'}</p>
+  <form id="fll"><div class="row"><div><label>Fecha</label><input type="date" name="fecha" value="${today()}"></div><div><label>${inv?'Referencia':'Pedido / OT de México'}</label><input name="ref" placeholder="${inv?'Conteo inicial':'Ej.: OT 4392'}" value="${inv?'Conteo inicial':''}"></div></div>
+  <h3>Piezas</h3><div id="llist"></div>
+  <div class="srow" style="margin-top:8px"><input id="lladd" list="dlcat2" placeholder="Buscar: AI60DUH036, driver 60, tapa…" autocomplete="off"><button type="button" class="sm p" id="lladdb">Agregar</button></div>
+  <datalist id="dlcat2">${catalogo.map(c=>`<option value="${esc((c.np||'NP pendiente')+' · '+c.desc)}">`).join('')}</datalist>
+  ${inv?'':'<button type="button" class="sm" id="llped" style="margin-top:8px">Llenar con el pedido pendiente</button> '}<button type="button" class="sm" id="llnueva" style="margin-top:8px">No está en el catálogo: pieza nueva</button><div id="llnf"></div>
+  <label>Observación</label><textarea name="obs"></textarea>
+  <h3>Foto de la guía o de las piezas</h3><div class="ph" id="ph-lleg"></div><div class="cams">${camBtn('lleg','Tomar foto',true)}</div>
+  <div class="btns"><button class="p" type="submit">Guardar en el almacén</button><button type="button" data-close>Cancelar</button></div></form>`);
+  const fila=id=>{if(FL.includes(id)){const e=document.querySelector(`#llist [data-lc="${CSS.escape(id)}"]`);if(e)e.focus();return}FL.push(id);const c=catPor(id)||{};
+    $('#llist').insertAdjacentHTML('beforeend',`<div class="falt2"><span>${c.np?`<b>${esc(c.np)}</b> `:'<span class="pill r">NP pendiente</span> '}${esc(c.desc||'')} <span class="mut">· hay ${stockDe(id)}</span></span><input type="number" min="0" inputmode="numeric" data-lc="${esc(id)}" placeholder="0"></div>`)};
+  const agregar=()=>{const c=buscarCat($('#lladd').value);if(!c){toast('Elige una pieza de la lista');return}fila(c.id);$('#lladd').value='';const e=document.querySelector(`#llist [data-lc="${CSS.escape(c.id)}"]`);if(e)e.focus()};
+  $('#lladdb').onclick=agregar;$('#lladd').addEventListener('change',()=>{if(buscarCat($('#lladd').value))agregar()});
+  $('#lladd').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();agregar()}});
+  (lineas||[]).forEach(l=>{fila(l.cat);const e=document.querySelector(`#llist [data-lc="${CSS.escape(l.cat)}"]`);if(e&&l.cant)e.value=l.cant});
+  const bp=$('#llped');if(bp)bp.onclick=()=>{const L=lineasPedido().filter(l=>l.key.indexOf('cat:')===0);if(!L.length){toast('No hay pedido pendiente');return}L.forEach(l=>{const id=l.key.slice(4);fila(id);const e=document.querySelector(`#llist [data-lc="${CSS.escape(id)}"]`);if(e&&!e.value)e.value=l.cant});toast('Revisa y corrige las cantidades que llegaron')};
+  $('#llnueva').onclick=()=>{$('#llnf').innerHTML=`<div class="card" style="margin-top:8px"><label>Descripción de la pieza</label><input id="ln_d"><div class="row"><div><label>NP (si lo sabes)</label><input id="ln_n" autocapitalize="characters"></div><div><label>Marca</label><input id="ln_m"></div></div><div class="btns"><button type="button" class="p sm" id="ln_ok">Agregar al catálogo</button></div></div>`;
+    $('#ln_ok').onclick=async()=>{const d=$('#ln_d').value.trim();if(!d){toast('Escribe la descripción');return}const b=$('#ln_ok');b.disabled=true;b.textContent='Guardando…';
+      try{const id=await API('saveCatalogo',CLAVE,{desc:d,np:$('#ln_n').value.trim(),marca:$('#ln_m').value.trim(),tipo:'',aplica:''});const r=await API('getData',CLAVE);catalogo=r.catalogo||catalogo;fila(id);$('#llnf').innerHTML='';toast('Pieza agregada')}catch(e){b.disabled=false;b.textContent='Agregar al catálogo';toast('No se pudo: '+(e.message||e))}}};
+  $('#fll').onsubmit=async ev=>{ev.preventDefault();const fd=new FormData(ev.target);const lin=[...document.querySelectorAll('#llist [data-lc]')].map(i=>({cat:i.dataset.lc,cant:parseInt(i.value,10)||0})).filter(x=>x.cant>0);
+    if(!lin.length){toast('Pon la cantidad de al menos una pieza');return}const btn=ev.target.querySelector('[type=submit]');btn.disabled=true;btn.textContent='Guardando…';
+    try{const fecha=String(fd.get('fecha')||today());const fotos=await subirPend('lleg',(inv?'inventario_':'llegada_')+fecha,['Almacén',inv?'Inventario':'Llegadas']);
+      await API('saveLlegada',CLAVE,{tipo,fecha,ref:String(fd.get('ref')||'').trim(),obs:String(fd.get('obs')||'').trim(),lineas:lin,fotos});await recargar();closeModal();view='almacen';render();toast('Guardado en el almacén')}
+    catch(e){btn.disabled=false;btn.textContent='Guardar en el almacén';toast('No se pudo guardar: '+(e.message||e))}};
+}
+async function aDrive(blob,nombre,ruta){if(!USR||USR.rol==='ingeniero')return;try{const b64=await new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=ko;r.readAsDataURL(blob)});await API('guardarDoc',CLAVE,b64,nombre,ruta,'application/pdf');toast('También quedó guardado en Drive')}catch(e){}}
 
 /* ---------- detalle de vale y ficha (modal) ---------- */
 function openModal(h){$('#min').innerHTML=h;$('#modal').classList.add('on')}
@@ -157,7 +225,7 @@ function vDetalle(id){
   ${[v.fotoId,...(v.fotos||[])].filter(Boolean).length?`<div class="ph">${[v.fotoId,...(v.fotos||[])].filter(Boolean).map(id=>`<img src="${IMG(id)}" alt="Foto" data-big="${esc(id)}">`).join('')}</div>`:''}
   <div class="btns"><button class="p" data-pdf="${esc(v.id)}">Imprimir nota (PDF)</button><button data-edit="${esc(v.id)}">Editar</button><button class="d" data-del="${esc(v.id)}">Borrar</button><button data-close>Cerrar</button></div>`);
 }
-let catalogo=[];
+let catalogo=[],movimientos=[];
 const RES=[['Sin falla aparente','#1e9e4a','🟢','g'],['Garantía LED','#e6b800','🟡','y'],['Garantía LED y driver','#ef7d1a','🟠','o'],['Sin garantía (manipulada, sin tapa, sin tierra)','#d33a2c','🔴','r'],['Filtrada (entró agua)','#2b8fd6','🔵','b']];
 const resInfo=r=>RES.find(x=>x[0]===r)||null;
 const resDot=r=>{const i=resInfo(r);return i?`<span class="dot" style="background:${i[1]}" title="${esc(r)}"></span>`:''};
@@ -292,7 +360,7 @@ function vFicha(f){
   <div class="row"><div><label>Año del driver</label><input name="anio" inputmode="numeric" value="${esc(f.anio)}"></div><div><label>Estado</label>${sel('estado',['Diagnosticada','En reparación','Reparada','Entregada','Sin reparación'],f.estado||'Diagnosticada')}</div></div>
   <label>Falla encontrada</label><textarea name="falla">${esc(f.falla)}</textarea>
   <h3>Fotos de la falla</h3><div class="ph" id="ph-falla">${(f.fotos||[]).map(id=>`<img src="${IMG(id)}" alt="Foto" data-big="${esc(id)}">`).join('')}</div><div class="cams">${camBtn('falla','Tomar foto',true)}</div>
-  <h3>Piezas faltantes o a reponer</h3><p class="mut" style="margin-top:-4px">Busca la pieza en el catálogo (por NP o descripción), pon la cantidad y, si quieres, una foto: todo sale en el pedido.</p>
+  <h3>Piezas faltantes o a reponer</h3><p class="mut" style="margin-top:-4px">Cuando la luminaria pase a <b>Reparada</b> o <b>Entregada</b>, estas piezas se descuentan solas del almacén. Busca la pieza en el catálogo (por NP o descripción), pon la cantidad y, si quieres, una foto: todo sale en el pedido.</p>
   <div id="faltl"></div>
   <div class="srow" style="margin-top:8px"><input id="addp" list="dlcat" placeholder="Buscar: AI60DUH036, driver 60, tapa Iron…" autocomplete="off"><button type="button" class="sm p" id="addpb">Agregar</button></div>
   <datalist id="dlcat">${catalogo.map(c=>`<option value="${esc((c.np||'NP pendiente')+' · '+c.desc)}">`).join('')}</datalist>
@@ -300,10 +368,9 @@ function vFicha(f){
   <label>Trabajo realizado / observación</label><textarea name="obs">${esc(f.obs)}</textarea>
   <div class="btns"><button class="p" type="submit">Guardar diagnóstico</button>${f.id?'<button type="button" class="d" id="delf">Borrar</button>':''}<button type="button" data-back="${esc(f.valeId)}">Volver</button></div></form>`);
   const FILAS=[];
-  const filaHTML=(k,i)=>{const l=lineaDe(k,f);return `<div class="falt2" data-row="${i}"><span>${l.np?`<b>${esc(l.np)}</b> `:(k.indexOf('cat:')===0?'<span class="pill r">NP pendiente</span> ':'')}${esc(l.desc)}${l.marca?` <span class="mut">· ${esc(l.marca)}</span>`:''}</span><input type="number" min="0" inputmode="numeric" data-p="${esc(k)}" value="${fa[k]||''}" placeholder="0"><label class="pcam" title="Foto"><input type="file" accept="image/*" capture="environment" data-cam="p${i}" hidden>${CAM}</label><div class="ph" id="ph-p${i}" style="grid-column:1/-1;margin:0">${(fp[k]||[]).map(id=>`<img src="${IMG(id)}" alt="Foto" data-big="${esc(id)}" style="width:56px;height:56px">`).join('')}</div></div>`};
+  const filaHTML=(k,i)=>{const l=lineaDe(k,f);return `<div class="falt2" data-row="${i}"><span>${l.np?`<b>${esc(l.np)}</b> `:(k.indexOf('cat:')===0?'<span class="pill r">NP pendiente</span> ':'')}${esc(l.desc)}${l.marca?` <span class="mut">· ${esc(l.marca)}</span>`:''}${k.indexOf('cat:')===0?` <span class="mut">· almacén: <b>${stockDe(k.slice(4))}</b></span>`:''}</span><input type="number" min="0" inputmode="numeric" data-p="${esc(k)}" value="${fa[k]||''}" placeholder="0"><label class="pcam" title="Foto"><input type="file" accept="image/*" capture="environment" data-cam="p${i}" hidden>${CAM}</label><div class="ph" id="ph-p${i}" style="grid-column:1/-1;margin:0">${(fp[k]||[]).map(id=>`<img src="${IMG(id)}" alt="Foto" data-big="${esc(id)}" style="width:56px;height:56px">`).join('')}</div></div>`};
   const addFila=k=>{if(FILAS.includes(k)){const el=document.querySelector(`#ff [data-p="${CSS.escape(k)}"]`);if(el)el.focus();return}FILAS.push(k);$('#faltl').insertAdjacentHTML('beforeend',filaHTML(k,FILAS.length-1));const el=document.querySelector(`#ff [data-p="${CSS.escape(k)}"]`);if(el&&!el.value){el.value=1;el.focus()}};
   Object.keys(fa).forEach(k=>{FILAS.push(k);$('#faltl').insertAdjacentHTML('beforeend',filaHTML(k,FILAS.length-1))});
-  const buscarCat=t=>{t=String(t||'').trim().toLowerCase();if(!t)return null;return catalogo.find(c=>((c.np||'NP pendiente')+' · '+c.desc).toLowerCase()===t)||catalogo.find(c=>c.np&&c.np.toLowerCase()===t)||(catalogo.filter(c=>((c.np||'')+' '+c.desc+' '+(c.marca||'')).toLowerCase().includes(t)).length===1?catalogo.find(c=>((c.np||'')+' '+c.desc+' '+(c.marca||'')).toLowerCase().includes(t)):null)};
   const agregarBuscado=()=>{const inp=$('#addp');const c=buscarCat(inp.value);if(!c){toast(inp.value.trim()?'Elige una pieza de la lista que aparece al escribir':'Escribe el NP o parte de la descripción');return}addFila('cat:'+c.id);inp.value=''};
   $('#addpb').onclick=agregarBuscado;$('#addp').addEventListener('change',()=>{if(buscarCat($('#addp').value))agregarBuscado()});
   $('#addp').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();agregarBuscado()}});
@@ -316,7 +383,7 @@ function vFicha(f){
   $('#ff').onsubmit=async ev=>{ev.preventDefault();const btn=ev.target.querySelector('[type=submit]');btn.disabled=true;btn.textContent='Guardando…';
     const fd=new FormData(ev.target);const o={...f};for(const k of ['serie','fecha','fabricacion','driver','driverEstado','anio','estado','falla','obs','tarjeta','optica','resultado'])o[k]=String(fd.get(k)||'').trim();o.filtracion=fd.get('filtracion')?'Sí':'No';if(o.resultado===RES[4][0])o.filtracion='Sí';
     o.faltantes={};document.querySelectorAll('#ff [data-p]').forEach(i=>{const n=parseInt(i.value,10);if(n>0)o.faltantes[i.dataset.p]=n});
-    try{if(!o.idLum)o.idLum=await API('nuevoId',CLAVE,otDe(vf));const ruta=['Taller '+tallerDe(vf),'OT '+otDe(vf),o.idLum];
+    try{if(!o.idLum)o.idLum=await API('nuevoId',CLAVE,otDe(vf));const ruta=['Taller '+tallerDe(vf),'Folio '+otDe(vf),o.idLum];
       o.fotos=[...(f.fotos||[]),...await subirPend('falla',o.idLum+'_falla',ruta)];
       const nfp={};for(const p in fp)nfp[p]=[...fp[p]];
       for(let k=0;k<FILAS.length;k++){if(!(PEND['p'+k]||[]).length)continue;const l=lineaDe(FILAS[k],f);const nu=await subirPend('p'+k,o.idLum+'_pieza-'+(l.np||l.desc).slice(0,40).replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñ0-9]+/g,'-'),ruta);if(nu.length)nfp[FILAS[k]]=(nfp[FILAS[k]]||[]).concat(nu)}
@@ -391,6 +458,8 @@ function excel(soloPedido){
   const det=[];L.forEach((l,i)=>l.det.forEach(d=>det.push({No:i+1,NP:l.np||'NP PENDIENTE',Descripcion:l.desc,'ID luminaria':d.id,Modelo:d.modelo,Serie:d.serie,Vale:d.vale,Cant:d.n})));
   add('Pedido detalle',det);
   if(!soloPedido)add('Catalogo',catalogo.map(c=>({NP:c.np||'NP PENDIENTE',Descripcion:c.desc,Marca:c.marca,Tipo:c.tipo,Aplica:c.aplica})));
+  if(!soloPedido){const nec=necesitan();add('Almacen',catalogo.filter(c=>movimientos.some(m=>m.cat===c.id)||nec[c.id]||c.min!=='').map(c=>({NP:c.np||'NP PENDIENTE',Descripcion:c.desc,Marca:c.marca,Stock:stockDe(c.id),Minimo:c.min,Necesitan:nec[c.id]||0,Estado:esBajo(c)?'BAJO':''})));
+    add('Movimientos almacen',movimientos.slice().sort((a,b)=>a.creado-b.creado).map(m=>({Fecha:m.fecha,Movimiento:m.tipo,NP:m.np,Descripcion:m.desc,Cant:m.cant,Referencia:m.ref,Persona:m.persona,Observacion:m.obs})))}
   if(!soloPedido){
     add('En taller',Object.entries(t.s).map(([c,n])=>({Codigo:c,Modelo:fam(c),'En taller':n})));
     const it=[];for(const v of sortVales(vales))(v.items||[]).forEach((i,k)=>it.push({Tipo:v.tipo==='entrega'?'Entrega':v.tipo==='inicial'?'Inventario inicial':'Recepción',Numero:v.numero,Fecha:v.fecha,OT:v.ot,Proyecto:v.proyecto,Persona:v.persona,Item:k+1,Cant:Number(i.cant),Codigo:i.codigo,Detalle:i.detalle,Observacion:i.obs,Pieza:i.pieza?'Sí':'',Diagnostico:v.diagnostico,'Registrado por':v.registradoPor||''}));
@@ -403,7 +472,7 @@ function excel(soloPedido){
 
 /* ---------- eventos ---------- */
 document.addEventListener('click',async ev=>{
-  const b=ev.target.closest('button,img[data-big]');if(!b)return;const d=b.dataset;
+  const b=ev.target.closest('button,img[data-big],tr[data-pieza]');if(!b)return;const d=b.dataset;
   if(d.v){view=d.v;if(d.v!=='nuevo')draft=draft&&draft.id?null:draft;render();scrollTo(0,0)}
   else if(d.go){view=d.go;render()}
   else if(d.f){filtro=d.f;render()}
@@ -412,7 +481,14 @@ document.addEventListener('click',async ev=>{
   else if(d.back){borrarBorrador();vDetalle(d.back)}
   else if(d.diag){const [vid,cod]=d.diag.split('|');vFicha({valeId:vid,codigo:cod,faltantes:{}})}
   else if(d.ficha){const f=fichas.find(x=>x.id===d.ficha);if(f)vFicha(f)}
-  else if(d.pdf){const v=vales.find(x=>x.id===d.pdf);try{await need('pdf')}catch(e){toast(e.message);return}guardarArchivo(`${v.tipo==='entrega'?'Nota_Entrega':'Nota_Recepcion'}_${v.numero}.pdf`,notaPDF(v))}
+  else if(d.pdf){const v=vales.find(x=>x.id===d.pdf);try{await need('pdf')}catch(e){toast(e.message);return}const nom=`${v.tipo==='entrega'?'Nota_Entrega':'Nota_Recepcion'}_${v.numero}.pdf`;const bl=notaPDF(v);guardarArchivo(nom,bl);aDrive(bl,nom,['Taller '+tallerDe(v),'Folio '+otDe(v),'Documentos'])}
+  else if(d.pieza){vPieza(d.pieza)}
+  else if(d.delmov){if(!d.ok){d.ok=1;b.textContent='¿Seguro?';return}try{await API('deleteMovimiento',CLAVE,d.delmov);await recargar();const c=movimientos.length;closeModal();render();toast('Movimiento borrado')}catch(e){toast(e.message||e)}}
+  else if(b.id==='lleg'){vLlegada('Llegada')}
+  else if(b.id==='inv0'){vLlegada('Inventario inicial')}
+  else if(b.id==='almtodo'){almTodo=!almTodo;render()}
+  else if(b.id==='pminok'){try{await API('setStockMin',CLAVE,d.cat,$('#pmin').value===''?'':Number($('#pmin').value));await recargar();render();vPieza(d.cat);toast('Mínimo guardado')}catch(e){toast(e.message||e)}}
+  else if(b.id==='prealok'){const v=$('#preal').value;if(v===''){toast('Escribe cuántas hay');return}try{const dif=await API('ajustarStock',CLAVE,{cat:d.cat,real:Number(v)});await recargar();render();vPieza(d.cat);toast(dif?'Stock corregido ('+(dif>0?'+':'')+dif+')':'El stock ya estaba bien')}catch(e){toast(e.message||e)}}
   else if(d.edit){const v=vales.find(x=>x.id===d.edit);draft=JSON.parse(JSON.stringify(v));closeModal();view='nuevo';render()}
   else if(d.del){if(!d.ok){d.ok=1;b.textContent='Toca otra vez para borrar';return}const id=d.del;await API('deleteVale',CLAVE,id);await recargar();closeModal();toast('Vale borrado')}
   else if(d.big){openModal(`<img src="${IMG(d.big,1600)}" style="width:100%;border-radius:8px" alt="Foto"><p><a href="https://drive.google.com/file/d/${encodeURIComponent(d.big)}/view" target="_blank">Abrir en Drive</a></p><div class="btns"><button data-close>Cerrar</button></div>`)}
@@ -424,22 +500,22 @@ document.addEventListener('click',async ev=>{
   else if(d.anio){repAnio=d.anio;render()}
   else if(b.id==='xlsr'){try{await need('xlsx')}catch(e){toast(e.message);return}excelReporte()}
   else if(b.id==='pdfr'){try{await need('pdf')}catch(e){toast(e.message);return}guardarArchivo('Falla_drivers_'+repAnio+'.pdf',reportePDF())}
-  else if(b.id==='pdfp'){try{await need('pdf')}catch(e){toast(e.message);return}guardarArchivo('Pedido_piezas_'+today()+'.pdf',pedidoPDF())}
+  else if(b.id==='pdfp'){try{await need('pdf')}catch(e){toast(e.message);return}const nom='Pedido_piezas_'+today()+'.pdf',bl=pedidoPDF();guardarArchivo(nom,bl);aDrive(bl,nom,['Pedidos'])}
 });
 $('#modal').addEventListener('click',e=>{if(e.target.id==='modal'){if(CUR)borrarBorrador();closeModal()}});
-document.addEventListener('input',e=>{if(e.target.id==='q'){buscar=e.target.value;const p=e.target.selectionStart;render();const q=$('#q');q.focus();q.setSelectionRange(p,p)}});
+document.addEventListener('input',e=>{if(e.target.id==='almq'){almBus=e.target.value;const p=e.target.selectionStart;render();const q=$('#almq');q.focus();q.setSelectionRange(p,p);return}if(e.target.id==='q'){buscar=e.target.value;const p=e.target.selectionStart;render();const q=$('#q');q.focus();q.setSelectionRange(p,p)}});
 function syncDraft(){const f=$('#fv');if(!f||!draft)return;const fd=new FormData(f);for(const k of ['fecha','numero','ot','taller','proyecto','persona','diagnostico'])draft[k]=String(fd.get(k)||'').trim();
   draft.items=[...document.querySelectorAll('#its .item')].map(el=>{const o={};el.querySelectorAll('[data-k]').forEach(i=>o[i.dataset.k]=i.type==='checkbox'?i.checked:i.value.trim());o.codigo=(o.codigo||'').toUpperCase();o.cant=Number(o.cant)||0;return o})}
 document.addEventListener('submit',async e=>{if(e.target.id!=='fv')return;e.preventDefault();syncDraft();
   const d=draft;d.items=d.items.filter(i=>i.codigo||i.detalle);if(!d.items.length){toast('Agrega al menos un ítem');return}
   const btn=e.target.querySelector('[type=submit]');btn.disabled=true;btn.textContent='Guardando…';
-  try{const ot=otDe(d);const nu=await subirPend('vale',ot+'_recepcion',[ 'Taller '+tallerDe(d),'OT '+ot,'Recepción']);d.fotos=(d.fotos||[]).concat(nu);
+  try{const ot=otDe(d);const nu=await subirPend('vale',ot+'_recepcion',[ 'Taller '+tallerDe(d),'Folio '+ot,'Recepción']);d.fotos=(d.fotos||[]).concat(nu);
     const id=await API('saveVale',CLAVE,d);await borrarBorrador();await recargar();draft=null;view='vales';filtro='todos';render();vDetalle(id);toast('Vale guardado')}
   catch(err){btn.disabled=false;btn.textContent='Guardar vale';toast('No se pudo guardar: '+(err.message||err))}});
 
 /* ---------- arranque ---------- */
-async function recargar(){const r=await API('getData',CLAVE);if(r.error)throw new Error(r.error);USR=r.usuario;vales=r.vales;fichas=r.fichas;catalogo=r.catalogo||[];loaded={v:true,f:true};aplicarRol()}
-function aplicarRol(){const ing=USR&&USR.rol==='ingeniero';document.body.classList.toggle('ing',ing);document.body.classList.toggle('noadm',!USR||USR.rol!=='admin');$('#quien').textContent=USR?USR.nombre+' · '+USR.rol:''}
+async function recargar(){const r=await API('getData',CLAVE);if(r.error)throw new Error(r.error);USR=r.usuario;vales=r.vales;fichas=r.fichas;catalogo=r.catalogo||[];movimientos=r.movimientos||[];loaded={v:true,f:true};aplicarRol()}
+function aplicarRol(){const ing=USR&&USR.rol==='ingeniero';document.body.classList.toggle('ing',ing);document.body.classList.toggle('noadm',!USR||USR.rol!=='admin');document.body.classList.toggle('ayu',!!USR&&USR.rol==='ayudante');$('#quien').textContent=USR?USR.nombre+' · '+USR.rol:''}
 function login(msg){$('#view').innerHTML=`<h2>Entrar</h2><form id="fl" class="card"><p class="mut">${esc(msg||'Escribe la clave que te dio el administrador. Solo se pide una vez en este celular.')}</p><label>Clave</label><input name="k" autocomplete="off" required><div class="btns"><button class="p">Entrar</button></div></form>`;
   $('#fl').onsubmit=async e=>{e.preventDefault();CLAVE=new FormData(e.target).get('k').trim();await iniciar()}}
 async function iniciar(){$('#view').innerHTML='<p class="mut">Cargando datos…</p>';try{await recargar();try{localStorage.setItem('tallerClave',CLAVE)}catch(e){}render();recuperarBorrador().catch(()=>{})}catch(e){try{localStorage.removeItem('tallerClave')}catch(x){}login(e.message||String(e))}}
