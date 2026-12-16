@@ -1,6 +1,6 @@
 {
-  "name": "Taller PRAhA CBBA",
-  "short_name": "Taller PRAhA",
+  "name": "PRAhA Bolivia",
+  "short_name": "PRAhA Bolivia",
   "description": "Registro de vales, diagnósticos y pedido de piezas del taller.",
   "start_url": "./",
   "scope": "./",
