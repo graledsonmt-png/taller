@@ -14,10 +14,13 @@ const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth
 const fFecha=f=>{if(!f)return '';const [y,m,d]=f.split('-');return d+'/'+m+'/'+y.slice(2)};
 const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),2600)};
 const EN_GOOGLE=!!(window.google&&google.script&&google.script.run);
-const API=(fn,...a)=>EN_GOOGLE?new Promise((ok,ko)=>google.script.run.withSuccessHandler(ok).withFailureHandler(ko)[fn](...a))
-  :fetch(window.SERVIDOR,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn,args:a}),redirect:'follow'})
-    .catch(()=>{throw new Error('Sin conexión con el servidor. Revisa tu internet.')})
-    .then(r=>r.text()).then(t=>{let j;try{j=JSON.parse(t)}catch(e){throw new Error('El servidor no respondió bien. Revisa que el enlace en config.js termine en /exec y que el acceso sea "Cualquier persona".')}if(!j.ok)throw new Error(j.error||'Error del servidor');return j.r});
+const LIMITE={getData:30000,uploadFoto:120000,guardarDoc:120000};
+const conLimite=(p,ms,ac)=>new Promise((ok,ko)=>{const t=setTimeout(()=>{try{ac&&ac.abort()}catch(e){}ko(new Error('Google no respondió en '+Math.round(ms/1000)+' segundos. Puede ser el internet o que Google esté lento.'))},ms);p.then(v=>{clearTimeout(t);ok(v)},e=>{clearTimeout(t);ko(e)})});
+const API=(fn,...a)=>{const ms=LIMITE[fn]||60000;if(EN_GOOGLE)return conLimite(new Promise((ok,ko)=>google.script.run.withSuccessHandler(ok).withFailureHandler(ko)[fn](...a)),ms);
+  const ac=window.AbortController?new AbortController():null;
+  return conLimite(fetch(window.SERVIDOR,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn,args:a}),redirect:'follow',signal:ac?ac.signal:undefined})
+    .catch(e=>{if(e&&e.name==='AbortError')throw e;throw new Error('Sin conexión con el servidor. Revisa tu internet.')})
+    .then(r=>r.text()).then(t=>{let j;try{j=JSON.parse(t)}catch(e){throw new Error('El servidor no respondió bien. Revisa que el enlace en config.js termine en /exec y que el acceso sea "Cualquier persona".')}if(!j.ok)throw new Error(j.error||'Error del servidor');return j.r}),ms,ac)};
 const IMG=(id,w)=>'https://drive.google.com/thumbnail?id='+encodeURIComponent(id)+'&sz=w'+(w||400);
 let CLAVE='',USR=null,db=true,vales=[],fichas=[],view='inicio',filtro='todos',buscar='',loaded={v:false,f:false},draft=null;
 
@@ -454,14 +457,17 @@ function excel(soloPedido){
   const wb=XLSX.utils.book_new();const add=(n,rows)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows.length?rows:[{'':'(vacío)'}]),n);
   const t=totales();
   const L=lineasPedido();const link=id=>'https://drive.google.com/file/d/'+id+'/view';
-  add('Pedido',L.map((l,i)=>({No:i+1,NP:l.np||'NP PENDIENTE',Descripcion:l.desc,Marca:l.marca,Cant:l.cant,Fotos:l.fotos.map(link).join(' ')})));
+  const SIN=[{'Pedido':'No hay piezas faltantes anotadas en los diagnósticos todavía.'}];
+  if(!soloPedido){const nec=necesitan();const bajos=stockBajo();
+    add('Resumen',[{Dato:'Fecha',Valor:today()},{Dato:'Luminarias en taller',Valor:t.enTaller},{Dato:'Diagnosticadas',Valor:t.diag},{Dato:'Por diagnosticar',Valor:t.porDiag},{Dato:'Piezas faltantes (pedido)',Valor:t.falt},{Dato:'Vales registrados',Valor:vales.length},{Dato:'Piezas con stock bajo',Valor:bajos.length}]);
+    add('En taller',Object.entries(t.s).map(([c,n])=>({Codigo:c,Modelo:fam(c),'En taller':n})))}
+  add('Pedido',L.length?L.map((l,i)=>({No:i+1,NP:l.np||'NP PENDIENTE',Descripcion:l.desc,Marca:l.marca,Cant:l.cant,Fotos:l.fotos.map(link).join(' ')})):SIN);
   const det=[];L.forEach((l,i)=>l.det.forEach(d=>det.push({No:i+1,NP:l.np||'NP PENDIENTE',Descripcion:l.desc,'ID luminaria':d.id,Modelo:d.modelo,Serie:d.serie,Vale:d.vale,Cant:d.n})));
-  add('Pedido detalle',det);
+  if(det.length||soloPedido)add('Pedido detalle',det.length?det:SIN);
   if(!soloPedido)add('Catalogo',catalogo.map(c=>({NP:c.np||'NP PENDIENTE',Descripcion:c.desc,Marca:c.marca,Tipo:c.tipo,Aplica:c.aplica})));
   if(!soloPedido){const nec=necesitan();add('Almacen',catalogo.filter(c=>movimientos.some(m=>m.cat===c.id)||nec[c.id]||c.min!=='').map(c=>({NP:c.np||'NP PENDIENTE',Descripcion:c.desc,Marca:c.marca,Stock:stockDe(c.id),Minimo:c.min,Necesitan:nec[c.id]||0,Estado:esBajo(c)?'BAJO':''})));
     add('Movimientos almacen',movimientos.slice().sort((a,b)=>a.creado-b.creado).map(m=>({Fecha:m.fecha,Movimiento:m.tipo,NP:m.np,Descripcion:m.desc,Cant:m.cant,Referencia:m.ref,Persona:m.persona,Observacion:m.obs})))}
   if(!soloPedido){
-    add('En taller',Object.entries(t.s).map(([c,n])=>({Codigo:c,Modelo:fam(c),'En taller':n})));
     const it=[];for(const v of sortVales(vales))(v.items||[]).forEach((i,k)=>it.push({Tipo:v.tipo==='entrega'?'Entrega':v.tipo==='inicial'?'Inventario inicial':'Recepción',Numero:v.numero,Fecha:v.fecha,OT:v.ot,Proyecto:v.proyecto,Persona:v.persona,Item:k+1,Cant:Number(i.cant),Codigo:i.codigo,Detalle:i.detalle,Observacion:i.obs,Pieza:i.pieza?'Sí':'',Diagnostico:v.diagnostico,'Registrado por':v.registradoPor||''}));
     add('Vales',it);
     add('Diagnosticos',fichas.map(f=>({ID:f.idLum||'',Vale:(vales.find(v=>v.id===f.valeId)||{}).numero||'',Codigo:f.codigo,Serie:f.serie,Fecha:f.fecha,Driver:f.driver,'Estado driver':f.driverEstado,Color:(resInfo(f.resultado)||['','',''])[2],Resultado:f.resultado||'',Filtracion:f.filtracion||'',Tarjeta:f.tarjeta||'',Optica:f.optica||'',Fabricacion:f.fabricacion||'',Anio:f.anio,Estado:f.estado,Falla:f.falla,Faltantes:Object.entries(f.faltantes||{}).map(([p,n])=>n+' '+p).join(', '),Observacion:f.obs})));
@@ -473,6 +479,7 @@ function excel(soloPedido){
 /* ---------- eventos ---------- */
 document.addEventListener('click',async ev=>{
   const b=ev.target.closest('button,img[data-big],tr[data-pieza]');if(!b)return;const d=b.dataset;
+  if(!USR&&(d.v||d.go||b.id==='xls')){return}
   if(d.v){view=d.v;if(d.v!=='nuevo')draft=draft&&draft.id?null:draft;render();scrollTo(0,0)}
   else if(d.go){view=d.go;render()}
   else if(d.f){filtro=d.f;render()}
@@ -496,6 +503,7 @@ document.addEventListener('click',async ev=>{
   else if(b.id==='addi'){syncDraft();draft.items.push({cant:1,codigo:'',detalle:'',obs:''});render()}
   else if(d.rmi!==undefined){syncDraft();draft.items.splice(+d.rmi,1);if(!draft.items.length)draft.items.push({cant:1,codigo:''});render()}
   else if(b.id==='cancel'){borrarBorrador();draft=null;delete PEND.vale;view='vales';render()}
+  else if((b.id==='xlsp'||b.id==='pdfp')&&!lineasPedido().length){toast('No hay pedido: todavía no hay piezas faltantes anotadas en los diagnósticos.')}
   else if(b.id==='xls'||b.id==='xlsp'){try{await need('xlsx')}catch(e){toast(e.message);return}excel(b.id==='xlsp')}
   else if(d.anio){repAnio=d.anio;render()}
   else if(b.id==='xlsr'){try{await need('xlsx')}catch(e){toast(e.message);return}excelReporte()}
@@ -516,13 +524,18 @@ document.addEventListener('submit',async e=>{if(e.target.id!=='fv')return;e.prev
 /* ---------- arranque ---------- */
 async function recargar(){const r=await API('getData',CLAVE);if(r.error)throw new Error(r.error);USR=r.usuario;vales=r.vales;fichas=r.fichas;catalogo=r.catalogo||[];movimientos=r.movimientos||[];loaded={v:true,f:true};aplicarRol()}
 function aplicarRol(){const ing=USR&&USR.rol==='ingeniero';document.body.classList.toggle('ing',ing);document.body.classList.toggle('noadm',!USR||USR.rol!=='admin');document.body.classList.toggle('ayu',!!USR&&USR.rol==='ayudante');$('#quien').textContent=USR?USR.nombre+' · '+USR.rol:''}
-function login(msg){$('#view').innerHTML=`<h2>Entrar</h2><form id="fl" class="card"><p class="mut">${esc(msg||'Escribe la clave que te dio el administrador. Solo se pide una vez en este celular.')}</p><label>Clave</label><input name="k" autocomplete="off" required><div class="btns"><button class="p">Entrar</button></div></form>`;
+function login(msg){document.body.classList.add('out');$('#view').innerHTML=`<h2>Entrar</h2><form id="fl" class="card"><p class="mut">${esc(msg||'Escribe la clave que te dio el administrador. Solo se pide una vez en este celular.')}</p><label>Clave</label><input name="k" autocomplete="off" required><div class="btns"><button class="p">Entrar</button></div></form>`;
   $('#fl').onsubmit=async e=>{e.preventDefault();CLAVE=new FormData(e.target).get('k').trim();await iniciar()}}
-async function iniciar(){$('#view').innerHTML='<p class="mut">Cargando datos…</p>';try{await recargar();try{localStorage.setItem('tallerClave',CLAVE)}catch(e){}render();recuperarBorrador().catch(()=>{})}catch(e){try{localStorage.removeItem('tallerClave')}catch(x){}login(e.message||String(e))}}
-document.addEventListener('click',e=>{if(e.target.id==='salir'){try{localStorage.removeItem('tallerClave')}catch(x){}CLAVE='';USR=null;login()}});
+async function iniciar(){document.body.classList.add('out');$('#sub').textContent='Cargando datos…';$('#view').innerHTML='<p class="mut">Cargando datos… (puede tardar unos segundos)</p>';
+  try{await recargar();try{localStorage.setItem('tallerClave',CLAVE)}catch(e){}document.body.classList.remove('out');render();recuperarBorrador().catch(()=>{})}
+  catch(e){const m=(e&&e.message)||String(e);
+    if(/clave no v[aá]lida/i.test(m)){try{localStorage.removeItem('tallerClave')}catch(x){}login(m);return}
+    $('#view').innerHTML=`<div class="status"><b>No se pudieron cargar los datos.</b><br>${esc(m)}</div><p class="mut">Tu clave sigue guardada, no hace falta escribirla de nuevo.</p><div class="btns"><button class="p" id="reint">Reintentar</button><button id="otraclave">Entrar con otra clave</button></div>`}}
+document.addEventListener('click',e=>{if(e.target.id==='reint')iniciar();else if(e.target.id==='otraclave'){try{localStorage.removeItem('tallerClave')}catch(x){}CLAVE='';login()}});
+document.addEventListener('click',e=>{if(e.target.id==='salir'){try{localStorage.removeItem('tallerClave')}catch(x){}CLAVE='';USR=null;vales=[];fichas=[];catalogo=[];movimientos=[];loaded={v:false,f:false};borrarBorrador();closeModal();$('#sub').textContent='';$('#quien').textContent='';login()}});
 function arrancar(k){CLAVE=(k||'').trim();if(!CLAVE){try{CLAVE=localStorage.getItem('tallerClave')||''}catch(e){}}try{if(CLAVE)iniciar();else login()}catch(e){login('Error al iniciar: '+(e.message||e))}}
 if(EN_GOOGLE){try{google.script.url.getLocation(function(loc){arrancar(loc&&loc.parameter&&loc.parameter.k)})}catch(e){arrancar('')}}
 else{const k=new URLSearchParams(location.search).get('k');if(k){try{history.replaceState(null,'',location.pathname)}catch(e){}}
   if(!window.SERVIDOR||/PEGA/.test(window.SERVIDOR))$('#view').innerHTML='<div class="status"><b>Falta configurar el servidor.</b><br>Abre el archivo config.js y pega el enlace de tu app de Google (el que termina en /exec).</div>';else arrancar(k)}
-setTimeout(()=>{if(!USR&&!$('#fl'))login('La carga tarda demasiado. Escribe tu clave para intentar de nuevo.')},20000);
+
 }

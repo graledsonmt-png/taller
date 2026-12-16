@@ -83,6 +83,8 @@ nav button.on{color:var(--br2);font-weight:600;box-shadow:inset 0 3px 0 var(--am
 @media(min-width:900px){.grid2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .ing [data-v=nuevo],.ing [data-diag],.ing #ff button[type=submit],.ing #ff input[type=file],.noadm [data-edit],.noadm [data-del],.noadm #delf{display:none!important}
 .ayu [data-tipo=entrega],.ayu [data-diag],.ayu #ff button[type=submit],.ayu #ff label.cam,.ayu #ff label.gal,.ayu #ff label.pcam,.ayu #ff label.scanb,.ayu #addpb,.ayu #addp,.ayu #nuevap{display:none!important}
+body.out nav,body.out #xls,body.out #salir{display:none!important}
+body.out{padding-bottom:16px}
 .ing nav{grid-template-columns:repeat(5,1fr)}
 .ing .soloreg,.noadm .soloadm{display:none!important}
 .idlum{background:color-mix(in srgb,var(--amb) 22%,var(--card));border:1px solid var(--amb);border-radius:10px;padding:10px 12px;margin:6px 0 4px;font-size:15px}.idlum b{font-size:22px;letter-spacing:.5px;margin-left:4px}.idlum span{display:block;font-size:13px}
@@ -126,7 +128,7 @@ nav button.on{color:var(--br2);font-weight:600;box-shadow:inset 0 3px 0 var(--am
 <script>
 window.ERRS=[];
 window.onerror=function(m,src,l,c){window.ERRS.push(String(m)+' (línea '+l+', col '+c+')');var v=document.getElementById('view');if(v&&window.APP_OK)v.insertAdjacentHTML('afterbegin','<div class="status">Error: '+String(m).replace(/</g,'&lt;')+'</div>');};
-setTimeout(function(){if(!window.APP_OK){var v=document.getElementById('view');if(v)v.innerHTML='<div class="status"><b>La app no arrancó (v12).</b><br>Detalle: '+(window.ERRS.join(' | ').replace(/</g,'&lt;')||'sin mensaje de error')+'<br>Saca una foto de este recuadro y mándala.</div>';}},8000);
+setTimeout(function(){if(!window.APP_OK){var v=document.getElementById('view');if(v)v.innerHTML='<div class="status"><b>La app no arrancó (v13).</b><br>Detalle: '+(window.ERRS.join(' | ').replace(/</g,'&lt;')||'sin mensaje de error')+'<br>Saca una foto de este recuadro y mándala.</div>';}},8000);
 </script>
 <script src="config.js"></script>
 <script src="app.js"></script>
