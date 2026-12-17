@@ -104,6 +104,7 @@ function idsPrevios(d){const ot=otDe(d);let mx=0;for(const f of fichas){const m=
   const n=(d.items||[]).filter(i=>!i.pieza&&i.codigo).reduce((a,i)=>a+(Number(i.cant)||0),0);const ya=d.id?fichasDe(d.id).length:0;const nuevos=Math.max(0,n-ya);
   const p=x=>ot+'-'+String(x).padStart(2,'0');return nuevos?(nuevos===1?p(mx+1):p(mx+1)+' a '+p(mx+nuevos)):''}
 
+function sigOT(fecha){const yy=String(fecha||today()).slice(2,4);let mx=0;for(const v of vales){const m=String(v.ot||'').match(/^(\d\d)-(\d+)$/);if(m&&m[1]===yy)mx=Math.max(mx,Number(m[2]))}return yy+'-'+String(mx+1).padStart(3,'0')}
 function vNuevo(){
   if(draft&&USR&&USR.rol==='ayudante'&&!draft.id&&draft.tipo!=='recepcion'){draft.tipo='recepcion';draft.numero=nextNum('recepcion')}
   if(!draft)draft={tipo:'recepcion',numero:nextNum('recepcion'),fecha:today(),ot:'',proyecto:'Cochabamba',taller:'Cochabamba',persona:'',diagnostico:'',items:[{cant:1,codigo:'',detalle:'',obs:''}],fotoId:'',fotos:[]};
@@ -112,7 +113,7 @@ function vNuevo(){
   const tot=(d.items||[]).filter(i=>!i.pieza).reduce((a,i)=>a+(Number(i.cant)||0),0);const ids=idsPrevios(d);
   return `<h2>${d.id?'Editar vale':'Nuevo vale'}</h2>
   ${d.id?'':`<div class="seg"><button data-tipo="recepcion" class="${!e?'on':''}">Nota de recepción</button><button data-tipo="entrega" class="${e?'on':''}">Nota de entrega</button></div>`}
-  <form id="fv" class="card"><div class="row"><div><label>Fecha</label><input type="date" name="fecha" value="${esc(d.fecha)}" required></div><div><label>N° de ${e?'entrega':'recepción'}</label><input name="numero" value="${esc(d.numero)}" placeholder="automático"></div><div><label>OT</label><input name="ot" value="${esc(d.ot)}" placeholder="26-030"></div></div>
+  <form id="fv" class="card"><div class="row"><div><label>Fecha</label><input type="date" name="fecha" value="${esc(d.fecha)}" required></div><div><label>N° de ${e?'entrega':'recepción'}</label><input name="numero" value="${esc(d.numero)}" placeholder="automático"></div><div><label>OT</label><input name="ot" value="${esc(d.ot)}" placeholder="${esc(sigOT(d.fecha))}"></div></div>
   <div class="row"><div><label>Taller</label><input name="taller" value="${esc(tallerDe(d))}"></div><div><label>Proyecto</label><input name="proyecto" value="${esc(d.proyecto)}"></div></div>
   <label>${e?'Recibido por':'Entregado por'}</label><input name="persona" value="${esc(d.persona)}" placeholder="Nombre / empresa">
   <h3>Ítems (por cantidad, como en el vale de papel)</h3><div id="its">${d.items.map(itemHTML).join('')}</div><button type="button" class="sm" id="addi">+ Agregar ítem</button>
@@ -689,7 +690,7 @@ document.addEventListener('submit',async e=>{if(e.target.id!=='fe')return;e.prev
 
 /* ---------- arranque ---------- */
 async function recargar(){const r=await API('getData',CLAVE);if(r.error)throw new Error(r.error);USR=r.usuario;vales=r.vales;fichas=r.fichas;catalogo=r.catalogo||[];movimientos=r.movimientos||[];modelos=r.modelos||[];drivers=r.drivers||[];loaded={v:true,f:true};aplicarRol()}
-function aplicarRol(){const ing=USR&&USR.rol==='ingeniero';document.body.classList.toggle('ing',ing);document.body.classList.toggle('noadm',!USR||USR.rol!=='admin');document.body.classList.toggle('ayu',!!USR&&USR.rol==='ayudante');$('#quien').textContent=USR?USR.nombre+' · '+USR.rol+' · versión 15':''}
+function aplicarRol(){const ing=USR&&USR.rol==='ingeniero';document.body.classList.toggle('ing',ing);document.body.classList.toggle('noadm',!USR||USR.rol!=='admin');document.body.classList.toggle('ayu',!!USR&&USR.rol==='ayudante');$('#quien').textContent=USR?USR.nombre+' · '+USR.rol+' · versión 15.1':''}
 function login(msg){document.body.classList.add('out');$('#view').innerHTML=`<h2>Entrar</h2><form id="fl" class="card"><p class="mut">${esc(msg||'Escribe la clave que te dio el administrador. Solo se pide una vez en este celular.')}</p><label>Clave</label><input name="k" autocomplete="off" required><div class="btns"><button class="p">Entrar</button></div></form>`;
   $('#fl').onsubmit=async e=>{e.preventDefault();CLAVE=new FormData(e.target).get('k').trim();await iniciar()}}
 async function iniciar(){document.body.classList.add('out');$('#sub').textContent='Cargando datos…';$('#view').innerHTML='<p class="mut">Cargando datos… (puede tardar unos segundos)</p>';
