@@ -1,5 +1,5 @@
 // Siempre busca la versión nueva en internet; la copia guardada solo se usa sin conexión.
-const C='taller-v15-1';
+const C='taller-v15-6';
 const ARCH=['./','index.html','app.js','config.js','manifest.json','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>Promise.all(ARCH.map(u=>fetch(u,{cache:'no-store'}).then(r=>c.put(u,r))))).catch(()=>{}));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});

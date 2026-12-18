@@ -95,7 +95,7 @@ function vVales(){
 const CHIPS=['sin pernos','sin Omega','sin pernos y Omega','sin tapa','sin protector LED','sin driver'];
 const obsDe=i=>[...(i.faltas||[]).map(x=>x.n+' '+x.t),i.obs].filter(Boolean).join(', ');
 function itemHTML(i,k){return `<div class="item" data-i="${k}"><div class="row"><div><label>Cant.</label><input type="number" min="0" inputmode="numeric" data-k="cant" value="${esc(i.cant)}"></div><div><label>Código</label><input list="dlc" data-k="codigo" value="${esc(i.codigo)}" placeholder="INS-24-70" autocapitalize="characters"></div><div style="align-self:end"><button type="button" class="sm d" data-rmi="${k}" aria-label="Quitar ítem">✕</button></div></div>
-<label>Lo que se ve a simple vista (no va al pedido, solo de referencia)</label><div class="chips">${CHIPS.map(c=>`<button type="button" class="chip" data-fadd="${k}|${esc(c)}">+ ${esc(c)}</button>`).join('')}</div>
+<label>Lo que se ve a simple vista (no va al pedido, solo de referencia)</label><div class="chips">${CHIPS.map(c=>`<button type="button" class="chip" data-fadd="${k}|${esc(c)}">+ ${esc(c)}</button>`).join('')}<button type="button" class="chip" data-fotra="${k}">+ otra…</button></div>
 <div class="fl">${(i.faltas||[]).map((x,j)=>`<span class="fal"><b>${x.n}</b> ${esc(x.t)}<button type="button" data-fmn="${k}|${j}" aria-label="Menos">−</button><button type="button" data-fmas="${k}|${j}" aria-label="Más">+</button></span>`).join('')}</div>
 <label>Otra observación</label><input data-k="obs" value="${esc(i.obs)}">
 <label>Detalle (lugar - ubicación)</label><input data-k="detalle" value="${esc(i.detalle)}" placeholder="OTB, distrito, poste">
@@ -296,7 +296,7 @@ const IDB=()=>new Promise((ok,no)=>{try{const r=indexedDB.open('tallerPraha',1);
 async function kvSet(k,v){try{const d=await IDB();await new Promise((ok,no)=>{const t=d.transaction('kv','readwrite');v===null?t.objectStore('kv').delete(k):t.objectStore('kv').put(v,k);t.oncomplete=ok;t.onerror=()=>no(t.error)})}catch(e){try{v===null?localStorage.removeItem('tb_'+k):localStorage.setItem('tb_'+k,JSON.stringify(v))}catch(x){}}}
 async function kvGet(k){try{const d=await IDB();return await new Promise((ok,no)=>{const r=d.transaction('kv').objectStore('kv').get(k);r.onsuccess=()=>ok(r.result||null);r.onerror=()=>no(r.error)})}catch(e){try{return JSON.parse(localStorage.getItem('tb_'+k)||'null')}catch(x){return null}}}
 function guardarBorrador(){
-  if(CUR&&$('#ff')){const fd=new FormData($('#ff'));const o={...CUR};for(const k of ['serie','fecha','fabricacion','driver','driverEstado','anio','estado','falla','obs','tarjeta','optica','resultado'])o[k]=String(fd.get(k)||'');o.filtracion=fd.get('filtracion')?'Sí':'No';
+  if(CUR&&$('#ff')){const fd=new FormData($('#ff'));const o={...CUR};for(const k of ['serie','fecha','fabricacion','driver','driverSerie','driverEstado','anio','estado','falla','obs','tarjeta','optica','resultado'])o[k]=String(fd.get(k)||'');o.filtracion=fd.get('filtracion')?'Sí':'No';
     o.faltantes={};const pp={};document.querySelectorAll('#ff .falt2').forEach(r=>{const i=r.querySelector('[data-p]');if(!i)return;o.faltantes[i.dataset.p]=parseInt(i.value,10)||0;if((PEND['p'+r.dataset.row]||[]).length)pp[i.dataset.p]=PEND['p'+r.dataset.row]});
     return kvSet('borrador',{t:Date.now(),clave:CLAVE,tipo:'ficha',f:o,falla:PEND.falla||[],piezas:pp})}
   if(view==='nuevo'&&draft&&$('#fv')){syncDraft();return kvSet('borrador',{t:Date.now(),clave:CLAVE,tipo:'vale',draft,vale:PEND.vale||[]})}
@@ -312,7 +312,7 @@ async function recuperarBorrador(){const b=await kvGet('borrador');if(!b)return;
     for(const k in b.piezas||{}){const i=document.querySelector(`#ff [data-p="${CSS.escape(k)}"]`);const r=i&&i.closest('.falt2');if(r){PEND['p'+r.dataset.row]=b.piezas[k];pintarPend('p'+r.dataset.row)}}
     toast('Se recuperó el diagnóstico que estabas llenando')}
   else if(b.tipo==='vale'&&b.draft){draft=b.draft;PEND.vale=b.vale||[];view='nuevo';render();toast('Se recuperó el vale que estabas llenando')}}
-document.addEventListener('change',e=>{const id=e.target.dataset&&e.target.dataset.cam;if(!id)return;if(id==='scan'){escanear(e.target.files[0]);e.target.value='';return}
+document.addEventListener('change',e=>{const id=e.target.dataset&&e.target.dataset.cam;if(!id)return;if(id==='scan'||id==='scandrv'){escanear(e.target.files[0],id==='scandrv'?'drv':'serie');e.target.value='';return}
   const fs=[...e.target.files];e.target.value='';(async()=>{for(const fl of fs){const u=await achicar(fl);if(!u){toast('No se pudo leer la foto');continue}PEND[id]=(PEND[id]||[]).concat([u]);pintarPend(id)}await guardarBorrador()})()});
 async function subirPend(id,nombre,ruta){const out=[];for(const fl of PEND[id]||[]){const r=await subir(fl,nombre,ruta);if(r)out.push(r)}delete PEND[id];return out}
 
@@ -332,16 +332,25 @@ async function leerCodigo(file){
   }
   return null;
 }
-async function escanear(file){
-  if(!file)return;const st=$('#scanst');st.innerHTML='<span class="pill e">Leyendo el código…</span>';
-  try{const t=await leerCodigo(file);escanearTexto(t)}catch(e){st.innerHTML='<span class="pill r">No se pudo leer: '+esc(e.message||e)+'</span>'}}
-function escanearTexto(t){const st=$('#scanst');if(!st)return;
+async function escanear(file,tg='serie'){
+  if(!file)return;const st=$(tg==='drv'?'#scandst':'#scanst');st.innerHTML='<span class="pill e">Leyendo el código…</span>';
+  try{const t=await leerCodigo(file);escanearTexto(t,tg)}catch(e){st.innerHTML='<span class="pill r">No se pudo leer: '+esc(e.message||e)+'</span>'}}
+function escanearTexto(t,tg='serie'){if(tg==='drv')return escanearDriver(t);const st=$('#scanst');if(!st)return;
   {
     if(!t){st.innerHTML='<span class="pill r">No se encontró código.</span> <span class="mut">Toma la foto más cerca, de frente y con buena luz, o escribe la serie.</span>';return}
     const s=serieDeTexto(t);const inp=$('#ff [name=serie]');inp.value=s;inp.dispatchEvent(new Event('input',{bubbles:true}));
     st.innerHTML=`<span class="pill g">Leído: ${esc(s)}</span>${t!==s?` <span class="mut">(el código decía: ${esc(t.slice(0,80))})</span>`:''}`;
   }
 }
+function escanearDriver(t){const st=$('#scandst');const inp=$('#ff [name=driverSerie]');if(!st||!inp)return;
+  if(!t){st.innerHTML='<span class="pill r">No se encontró código.</span> <span class="mut">Acércate a la etiqueta del driver, con buena luz, o escribe la serie.</span>';return}
+  const s=String(t).replace(/\s+/g,'').slice(0,60).toUpperCase();inp.value=s;let msg=`<span class="pill g">Leído: ${esc(s)}</span>`;
+  const otra=fichas.find(x=>x.id!==(CUR&&CUR.id)&&String(x.driverSerie||'').toUpperCase()===s);
+  if(otra){msg+=` <div class="warn" style="margin-top:6px"><b>Este driver ya está registrado</b> en ${esc(otra.idLum||'otra luminaria')}${otra.driver?' como <b>'+esc(otra.driver)+'</b>':''}${otra.fecha?' ('+esc(fFecha(otra.fecha))+')':''}.</div>`;
+    const ds=$('#drvsel');if(otra.driver&&ds&&!ds.value){if(![...ds.options].some(o=>o.value===otra.driver||o.text===otra.driver)){const op=document.createElement('option');op.textContent=otra.driver;ds.insertBefore(op,ds.querySelector('option[value=__otro]'))}ds.value=otra.driver;ds.dispatchEvent(new Event('change',{bubbles:true}))}
+    const an=$('#ff [name=anio]');if(an&&!an.value&&otra.anio)an.value=otra.anio}
+  else{const an=$('#ff [name=anio]');const m=s.match(/^(\d\d)/);const y=m?Number(m[1]):0;if(an&&!an.value&&y>=15&&y<=Number(today().slice(2,4))){an.value='20'+m[1];msg+=` <span class="mut">Año del driver puesto como 20${m[1]} según la serie: revísalo.</span>`}}
+  st.innerHTML=msg}
 /* ---- cámara dentro de la app (solo en la app instalada; en la página de Google se usa la cámara del celular) ---- */
 const CAM_VIVA=!EN_GOOGLE&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
 async function camaraViva(modo,id){
@@ -359,7 +368,7 @@ async function camaraViva(modo,id){
     const paso=async()=>{if(fin)return;const c=cuadro(1280);let t=null;
       if(c){if(bd){try{const r=await bd.detect(c);if(r&&r.length)t=r[0].rawValue}catch(e){}}
         else{try{t=rd.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(c)))).getText()}catch(e){}}}
-      if(t&&!fin){if(navigator.vibrate)navigator.vibrate(80);cerrar();escanearTexto(t);return}
+      if(t&&!fin){if(navigator.vibrate)navigator.vibrate(80);cerrar();escanearTexto(t,id==='scandrv'?'drv':'serie');return}
       setTimeout(paso,250)};
     vid.onloadedmetadata=()=>paso();
   }else{
@@ -369,7 +378,7 @@ async function camaraViva(modo,id){
   return true;
 }
 document.addEventListener('click',e=>{if(!CAM_VIVA)return;const lb=e.target.closest('label.cam,label.pcam,label.scanb');if(!lb)return;const inp=lb.querySelector('input[data-cam]');if(!inp)return;
-  e.preventDefault();e.stopPropagation();camaraViva(inp.dataset.cam==='scan'?'scan':'foto',inp.dataset.cam)},true);
+  e.preventDefault();e.stopPropagation();camaraViva(/^scan/.test(inp.dataset.cam)?'scan':'foto',inp.dataset.cam)},true);
 function pintarSerie(f){
   const s=$('#ff [name=serie]').value.trim();const fab=fabDe(s);const fi=$('#ff [name=fabricacion]');
   if(fab&&!fi.dataset.manual){fi.value=fab}
@@ -381,8 +390,8 @@ function pintarSerie(f){
   <div class="btns" style="margin-top:8px"><button type="button" class="sm" data-ficha="${esc(r.id)}">Ver ese registro</button><button type="button" class="sm" id="repok">Es otra, seguir</button></div></div>`;
   $('#repok').onclick=()=>{box.dataset.ok=s;box.innerHTML=''};
 }
-const PZCHIP={'sin pernos':['Pernos'],'sin Omega':['Omega'],'sin pernos y Omega':['Pernos','Omega'],'sin tapa':['Tapa'],'sin protector LED':['Protector LED'],'sin driver':['Driver']};
-function pzFam(fm,nombre){if(nombre==='Driver')return 'Driver';const c=catalogo.find(x=>x.familia&&x.familia===fm&&String(x.desc).toLowerCase().indexOf(nombre.toLowerCase())===0);return c?'cat:'+c.id:null}
+const PZCHIP={'sin pernos':['Pernos'],'sin Omega':['Omega'],'sin pernos y Omega':['Pernos','Omega'],'sin tapa':['Tapa'],'sin protector LED':['Protector LED|Óptica'],'sin óptica':['Óptica|Protector LED'],'sin driver':['Driver']};
+function pzFam(fm,nombre){if(nombre==='Driver')return 'Driver';if(nombre.includes('|')){for(const n of nombre.split('|')){const r=pzFam(fm,n);if(r)return r}return null}const c=catalogo.find(x=>x.familia&&x.familia===fm&&String(x.desc).toLowerCase().indexOf(nombre.toLowerCase())===0);return c?'cat:'+c.id:null}
 function driverSelect(f){const pot=potDe(f.codigo);const nombres=[...new Set([...drivers.map(d=>d.nombre),...(f.driver?[f.driver]:[])])];
   const usados=new Set(fichas.filter(x=>x.driver&&potDe(x.codigo)===pot).map(x=>x.driver));const pdp={};drivers.forEach(d=>pdp[d.nombre]=String(d.potencia||''));
   const g1=nombres.filter(n=>pot&&(pdp[n]===pot||usados.has(n))),g2=nombres.filter(n=>!g1.includes(n));const o=n=>`<option ${n===f.driver?'selected':''}>${esc(n)}</option>`;
@@ -413,6 +422,8 @@ function vFicha(f){
   openModal(`${cab}<form id="ff">${serieHTML}
   <div class="row"><div><label>Fabricación (año-mes)</label><input type="month" name="fabricacion" value="${esc(f.fabricacion||fabDe(f.serie))}" ${f.fabricacion?'data-manual="1"':''}><div class="mut" id="fabtxt"></div></div><div><label>Fecha del diagnóstico</label><input type="date" name="fecha" value="${esc(f.fecha||today())}"></div></div>
   <div class="row"><div><label>Driver</label>${driverSelect(f)}</div><div><label>Estado del driver</label>${sel('driverEstado',['OK','Dañado','Falta'],f.driverEstado||'OK')}</div></div>
+  <label>Serie del driver</label><div class="srow"><input name="driverSerie" value="${esc(f.driverSerie||'')}" autocomplete="off" autocapitalize="characters"><label class="scanb"><input type="file" accept="image/*" capture="environment" data-cam="scandrv" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 9v6M10 9v6M13 9v6M16 9v6"/></svg>Escanear</label></div>
+  <div id="scandst" class="mut" style="margin-top:4px">Escanea el código de barras de la etiqueta del driver.</div>
   <div class="row"><div><label>Tarjeta LED</label>${sel('tarjeta',['OK','Dañada','Falta'],f.tarjeta||'OK')}</div><div><label>Óptica</label>${sel('optica',['OK','Dañada','Falta'],f.optica||'OK')}</div></div>
   <label>Resultado (garantía)</label><div class="resg">${RES.map(r=>`<label class="resb" style="--c:${r[1]}"><input type="radio" name="resultado" value="${esc(r[0])}" ${f.resultado===r[0]?'checked':''}><span>${esc(r[0])}</span></label>`).join('')}</div>
   <label class="chk"><input type="checkbox" name="filtracion" value="Sí" ${f.filtracion==='Sí'?'checked':''}> Filtración: le entró agua</label>
@@ -435,7 +446,7 @@ function vFicha(f){
   const addFila=k=>{if(FILAS.includes(k)){const el=document.querySelector(`#ff [data-p="${CSS.escape(k)}"]`);if(el){if(!el.value)el.value=1;el.focus()}pintarUsadas();return}FILAS.push(k);$('#faltl').insertAdjacentHTML('beforeend',filaHTML(k,FILAS.length-1));const el=document.querySelector(`#ff [data-p="${CSS.escape(k)}"]`);if(el&&!el.value){el.value=1;el.focus()}pintarUsadas()};
   Object.keys(fa).forEach(k=>{FILAS.push(k);$('#faltl').insertAdjacentHTML('beforeend',filaHTML(k,FILAS.length-1))});
   $('#famp').onclick=e=>{const b=e.target.closest('[data-addp]');if(b)addFila(b.dataset.addp)};
-  document.querySelectorAll('#ff [data-rec]').forEach(b=>b.onclick=()=>{const ks=(PZCHIP[b.dataset.rec]||[]).map(n=>pzFam(fm,n));if(ks.some(k=>!k))toast('Esa pieza no está en la familia '+fm+'. Agrégala desde el catálogo.');ks.filter(Boolean).forEach(addFila)});
+  document.querySelectorAll('#ff [data-rec]').forEach(b=>b.onclick=()=>{const ks=(PZCHIP[b.dataset.rec]||[b.dataset.rec.replace(/^sin\s+/i,'')]).map(n=>pzFam(fm,n));if(ks.some(k=>!k))toast('Esa pieza no está en la familia '+fm+'. Agrégala desde el catálogo.');ks.filter(Boolean).forEach(addFila)});
   const agregarBuscado=()=>{const inp=$('#addp');const c=buscarCat(inp.value);if(!c){toast(inp.value.trim()?'Elige una pieza de la lista que aparece al escribir':'Escribe el NP o parte de la descripción');return}addFila('cat:'+c.id);inp.value=''};
   $('#addpb').onclick=agregarBuscado;$('#addp').addEventListener('change',()=>{if(buscarCat($('#addp').value))agregarBuscado()});
   $('#addp').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();agregarBuscado()}});
@@ -453,7 +464,7 @@ function vFicha(f){
   $('#ff [name=fabricacion]').addEventListener('input',e=>{e.target.dataset.manual='1';$('#fabtxt').textContent=fabTxt(e.target.value)});
   pintarSerie(f);
   $('#ff').onsubmit=async ev=>{ev.preventDefault();const btn=ev.target.querySelector('[type=submit]');
-    const fd=new FormData(ev.target);const o={...f};for(const k of ['serie','fecha','fabricacion','driver','driverEstado','anio','estado','falla','obs','tarjeta','optica','resultado'])o[k]=String(fd.get(k)||'').trim();o.filtracion=fd.get('filtracion')?'Sí':'No';if(o.resultado===RES[4][0])o.filtracion='Sí';
+    const fd=new FormData(ev.target);const o={...f};for(const k of ['serie','fecha','fabricacion','driver','driverSerie','driverEstado','anio','estado','falla','obs','tarjeta','optica','resultado'])o[k]=String(fd.get(k)||'').trim();o.filtracion=fd.get('filtracion')?'Sí':'No';if(o.resultado===RES[4][0])o.filtracion='Sí';
     if(o.driver==='__otro'){o.driver=String(fd.get('driverOtro')||'').trim();if(!o.driver){toast('Escribe el nombre del driver nuevo');return}}
     o.faltantes={};document.querySelectorAll('#ff [data-p]').forEach(i=>{const n=parseInt(i.value,10);if(n>0)o.faltantes[i.dataset.p]=n});
     if(o.estado==='Lista para entregar'){o.usadas={};document.querySelectorAll('#usad [data-u]').forEach(i=>{const n=parseInt(i.value,10);if(n>0)o.usadas[i.dataset.u]=n});if(!esLista(f))o.fechaRep=today()}else if(!esFuera(f)){o.usadas=null;o.fechaRep=''}
@@ -580,6 +591,7 @@ document.addEventListener('click',async ev=>{
   else if(d.del){if(!d.ok){d.ok=1;b.textContent='Toca otra vez para borrar';return}const id=d.del;await API('deleteVale',CLAVE,id);await recargar();closeModal();toast('Vale borrado')}
   else if(d.big){openModal(`<img src="${IMG(d.big,1600)}" style="width:100%;border-radius:8px" alt="Foto"><p><a href="https://drive.google.com/file/d/${encodeURIComponent(d.big)}/view" target="_blank">Abrir en Drive</a></p><div class="btns"><button data-close>Cerrar</button></div>`)}
   else if(d.tipo){syncDraft();draft.tipo=d.tipo;draft.numero=nextNum(d.tipo);render()}
+  else if(d.fotra!==undefined){syncDraft();let t=(prompt('¿Qué le falta? (por ejemplo: sin tarjeta)')||'').trim();if(!t)return;if(!/^sin\s/i.test(t))t='sin '+t;const it=draft.items[+d.fotra];if(it){it.faltas=it.faltas||[];const x=it.faltas.find(y=>y.t.toLowerCase()===t.toLowerCase());if(x)x.n++;else it.faltas.push({t,n:1})}render()}
   else if(d.fadd){syncDraft();const [k,t]=d.fadd.split('|');const it=draft.items[+k];if(it){it.faltas=it.faltas||[];const x=it.faltas.find(y=>y.t===t);if(x)x.n++;else it.faltas.push({t,n:1})}render()}
   else if(d.fmas||d.fmn){syncDraft();const [k,j]=(d.fmas||d.fmn).split('|');const it=draft.items[+k];const x=it&&it.faltas[+j];if(x){x.n+=d.fmas?1:-1;if(x.n<=0)it.faltas.splice(+j,1)}render()}
   else if(b.id==='addi'){syncDraft();draft.items.push({cant:1,codigo:'',detalle:'',obs:''});render()}
@@ -690,7 +702,7 @@ document.addEventListener('submit',async e=>{if(e.target.id!=='fe')return;e.prev
 
 /* ---------- arranque ---------- */
 async function recargar(){const r=await API('getData',CLAVE);if(r.error)throw new Error(r.error);USR=r.usuario;vales=r.vales;fichas=r.fichas;catalogo=r.catalogo||[];movimientos=r.movimientos||[];modelos=r.modelos||[];drivers=r.drivers||[];loaded={v:true,f:true};aplicarRol()}
-function aplicarRol(){const ing=USR&&USR.rol==='ingeniero';document.body.classList.toggle('ing',ing);document.body.classList.toggle('noadm',!USR||USR.rol!=='admin');document.body.classList.toggle('ayu',!!USR&&USR.rol==='ayudante');$('#quien').textContent=USR?USR.nombre+' · '+USR.rol+' · versión 15.1':''}
+function aplicarRol(){const ing=USR&&USR.rol==='ingeniero';document.body.classList.toggle('ing',ing);document.body.classList.toggle('noadm',!USR||USR.rol!=='admin');document.body.classList.toggle('ayu',!!USR&&USR.rol==='ayudante');$('#quien').textContent=USR?USR.nombre+' · '+USR.rol+' · versión 15.6':''}
 function login(msg){document.body.classList.add('out');$('#view').innerHTML=`<h2>Entrar</h2><form id="fl" class="card"><p class="mut">${esc(msg||'Escribe la clave que te dio el administrador. Solo se pide una vez en este celular.')}</p><label>Clave</label><input name="k" autocomplete="off" required><div class="btns"><button class="p">Entrar</button></div></form>`;
   $('#fl').onsubmit=async e=>{e.preventDefault();CLAVE=new FormData(e.target).get('k').trim();await iniciar()}}
 async function iniciar(){document.body.classList.add('out');$('#sub').textContent='Cargando datos…';$('#view').innerHTML='<p class="mut">Cargando datos… (puede tardar unos segundos)</p>';
