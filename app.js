@@ -296,7 +296,7 @@ const IDB=()=>new Promise((ok,no)=>{try{const r=indexedDB.open('tallerPraha',1);
 async function kvSet(k,v){try{const d=await IDB();await new Promise((ok,no)=>{const t=d.transaction('kv','readwrite');v===null?t.objectStore('kv').delete(k):t.objectStore('kv').put(v,k);t.oncomplete=ok;t.onerror=()=>no(t.error)})}catch(e){try{v===null?localStorage.removeItem('tb_'+k):localStorage.setItem('tb_'+k,JSON.stringify(v))}catch(x){}}}
 async function kvGet(k){try{const d=await IDB();return await new Promise((ok,no)=>{const r=d.transaction('kv').objectStore('kv').get(k);r.onsuccess=()=>ok(r.result||null);r.onerror=()=>no(r.error)})}catch(e){try{return JSON.parse(localStorage.getItem('tb_'+k)||'null')}catch(x){return null}}}
 function guardarBorrador(){
-  if(CUR&&$('#ff')){const fd=new FormData($('#ff'));const o={...CUR};for(const k of ['serie','fecha','fabricacion','driver','driverSerie','driverEstado','anio','estado','falla','obs','tarjeta','optica','resultado'])o[k]=String(fd.get(k)||'');o.filtracion=fd.get('filtracion')?'Sí':'No';
+  if(CUR&&$('#ff')){const fd=new FormData($('#ff'));const o={...CUR};for(const k of ['serie','fecha','fabricacion','driver','driverSerie','driverUpc','driverEstado','anio','estado','falla','obs','tarjeta','optica','resultado'])o[k]=String(fd.get(k)||'');o.filtracion=fd.get('filtracion')?'Sí':'No';
     o.faltantes={};const pp={};document.querySelectorAll('#ff .falt2').forEach(r=>{const i=r.querySelector('[data-p]');if(!i)return;o.faltantes[i.dataset.p]=parseInt(i.value,10)||0;if((PEND['p'+r.dataset.row]||[]).length)pp[i.dataset.p]=PEND['p'+r.dataset.row]});
     return kvSet('borrador',{t:Date.now(),clave:CLAVE,tipo:'ficha',f:o,falla:PEND.falla||[],piezas:pp})}
   if(view==='nuevo'&&draft&&$('#fv')){syncDraft();return kvSet('borrador',{t:Date.now(),clave:CLAVE,tipo:'vale',draft,vale:PEND.vale||[]})}
@@ -344,12 +344,18 @@ function escanearTexto(t,tg='serie'){if(tg==='drv')return escanearDriver(t);cons
 }
 function escanearDriver(t){const st=$('#scandst');const inp=$('#ff [name=driverSerie]');if(!st||!inp)return;
   if(!t){st.innerHTML='<span class="pill r">No se encontró código.</span> <span class="mut">Acércate a la etiqueta del driver, con buena luz, o escribe la serie.</span>';return}
-  const s=String(t).replace(/\s+/g,'').slice(0,60).toUpperCase();inp.value=s;let msg=`<span class="pill g">Leído: ${esc(s)}</span>`;
+  const s=String(t).replace(/\s+/g,'').slice(0,60).toUpperCase();
+  if(/^\d{12,14}$/.test(s)){ // código del MODELO (UPC/EAN, igual en todos los drivers de ese modelo), no es la serie
+    const up=$('#ff [name=driverUpc]');if(up)up.value=s;const dv=drivers.find(d=>String(d.codigo||'')===s);const ds=$('#drvsel');
+    if(dv&&ds){ds.value=dv.nombre;ds.dispatchEvent(new Event('change',{bubbles:true}));st.innerHTML=`<span class="pill g">Driver: ${esc(dv.nombre)}</span> <span class="mut">Ahora escanea el código chico del costado para la serie.</span>`}
+    else st.innerHTML=`<span class="pill e">Código del modelo ${esc(s)}</span> <span class="mut">Todavía no sé qué driver es. Elígelo arriba en "Driver" y al guardar lo recuerdo: la próxima vez se llena solo. Para la serie, escanea el código chico del costado.</span>`;
+    return}
+  inp.value=s;let msg=`<span class="pill g">Leído: ${esc(s)}</span>`;
   const otra=fichas.find(x=>x.id!==(CUR&&CUR.id)&&String(x.driverSerie||'').toUpperCase()===s);
   if(otra){msg+=` <div class="warn" style="margin-top:6px"><b>Este driver ya está registrado</b> en ${esc(otra.idLum||'otra luminaria')}${otra.driver?' como <b>'+esc(otra.driver)+'</b>':''}${otra.fecha?' ('+esc(fFecha(otra.fecha))+')':''}.</div>`;
     const ds=$('#drvsel');if(otra.driver&&ds&&!ds.value){if(![...ds.options].some(o=>o.value===otra.driver||o.text===otra.driver)){const op=document.createElement('option');op.textContent=otra.driver;ds.insertBefore(op,ds.querySelector('option[value=__otro]'))}ds.value=otra.driver;ds.dispatchEvent(new Event('change',{bubbles:true}))}
-    const an=$('#ff [name=anio]');if(an&&!an.value&&otra.anio)an.value=otra.anio}
-  else{const an=$('#ff [name=anio]');const m=s.match(/^(\d\d)/);const y=m?Number(m[1]):0;if(an&&!an.value&&y>=15&&y<=Number(today().slice(2,4))){an.value='20'+m[1];msg+=` <span class="mut">Año del driver puesto como 20${m[1]} según la serie: revísalo.</span>`}}
+    const an=$('#ff [name=anio]');if(an&&otra.anio)an.value=otra.anio}
+  else{const an=$('#ff [name=anio]');const m=s.match(/^(\d\d)/);const y=m?Number(m[1]):0;if(an&&y>=15&&y<=Number(today().slice(2,4))){an.value='20'+m[1];msg+=` <span class="mut">Año del driver puesto como 20${m[1]} según la serie: revísalo.</span>`}}
   st.innerHTML=msg}
 /* ---- cámara dentro de la app (solo en la app instalada; en la página de Google se usa la cámara del celular) ---- */
 const CAM_VIVA=!EN_GOOGLE&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
@@ -423,7 +429,7 @@ function vFicha(f){
   <div class="row"><div><label>Fabricación (año-mes)</label><input type="month" name="fabricacion" value="${esc(f.fabricacion||fabDe(f.serie))}" ${f.fabricacion?'data-manual="1"':''}><div class="mut" id="fabtxt"></div></div><div><label>Fecha del diagnóstico</label><input type="date" name="fecha" value="${esc(f.fecha||today())}"></div></div>
   <div class="row"><div><label>Driver</label>${driverSelect(f)}</div><div><label>Estado del driver</label>${sel('driverEstado',['OK','Dañado','Falta'],f.driverEstado||'OK')}</div></div>
   <label>Serie del driver</label><div class="srow"><input name="driverSerie" value="${esc(f.driverSerie||'')}" autocomplete="off" autocapitalize="characters"><label class="scanb"><input type="file" accept="image/*" capture="environment" data-cam="scandrv" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 9v6M10 9v6M13 9v6M16 9v6"/></svg>Escanear</label></div>
-  <div id="scandst" class="mut" style="margin-top:4px">Escanea el código de barras de la etiqueta del driver.</div>
+  <input type="hidden" name="driverUpc" value=""><div id="scandst" class="mut" style="margin-top:4px">Escanea el código grande de la etiqueta (modelo) y el chico del costado (serie).</div>
   <div class="row"><div><label>Tarjeta LED</label>${sel('tarjeta',['OK','Dañada','Falta'],f.tarjeta||'OK')}</div><div><label>Óptica</label>${sel('optica',['OK','Dañada','Falta'],f.optica||'OK')}</div></div>
   <label>Resultado (garantía)</label><div class="resg">${RES.map(r=>`<label class="resb" style="--c:${r[1]}"><input type="radio" name="resultado" value="${esc(r[0])}" ${f.resultado===r[0]?'checked':''}><span>${esc(r[0])}</span></label>`).join('')}</div>
   <label class="chk"><input type="checkbox" name="filtracion" value="Sí" ${f.filtracion==='Sí'?'checked':''}> Filtración: le entró agua</label>
@@ -464,7 +470,7 @@ function vFicha(f){
   $('#ff [name=fabricacion]').addEventListener('input',e=>{e.target.dataset.manual='1';$('#fabtxt').textContent=fabTxt(e.target.value)});
   pintarSerie(f);
   $('#ff').onsubmit=async ev=>{ev.preventDefault();const btn=ev.target.querySelector('[type=submit]');
-    const fd=new FormData(ev.target);const o={...f};for(const k of ['serie','fecha','fabricacion','driver','driverSerie','driverEstado','anio','estado','falla','obs','tarjeta','optica','resultado'])o[k]=String(fd.get(k)||'').trim();o.filtracion=fd.get('filtracion')?'Sí':'No';if(o.resultado===RES[4][0])o.filtracion='Sí';
+    const fd=new FormData(ev.target);const o={...f};for(const k of ['serie','fecha','fabricacion','driver','driverSerie','driverUpc','driverEstado','anio','estado','falla','obs','tarjeta','optica','resultado'])o[k]=String(fd.get(k)||'').trim();o.filtracion=fd.get('filtracion')?'Sí':'No';if(o.resultado===RES[4][0])o.filtracion='Sí';
     if(o.driver==='__otro'){o.driver=String(fd.get('driverOtro')||'').trim();if(!o.driver){toast('Escribe el nombre del driver nuevo');return}}
     o.faltantes={};document.querySelectorAll('#ff [data-p]').forEach(i=>{const n=parseInt(i.value,10);if(n>0)o.faltantes[i.dataset.p]=n});
     if(o.estado==='Lista para entregar'){o.usadas={};document.querySelectorAll('#usad [data-u]').forEach(i=>{const n=parseInt(i.value,10);if(n>0)o.usadas[i.dataset.u]=n});if(!esLista(f))o.fechaRep=today()}else if(!esFuera(f)){o.usadas=null;o.fechaRep=''}
@@ -702,7 +708,7 @@ document.addEventListener('submit',async e=>{if(e.target.id!=='fe')return;e.prev
 
 /* ---------- arranque ---------- */
 async function recargar(){const r=await API('getData',CLAVE);if(r.error)throw new Error(r.error);USR=r.usuario;vales=r.vales;fichas=r.fichas;catalogo=r.catalogo||[];movimientos=r.movimientos||[];modelos=r.modelos||[];drivers=r.drivers||[];loaded={v:true,f:true};aplicarRol()}
-function aplicarRol(){const ing=USR&&USR.rol==='ingeniero';document.body.classList.toggle('ing',ing);document.body.classList.toggle('noadm',!USR||USR.rol!=='admin');document.body.classList.toggle('ayu',!!USR&&USR.rol==='ayudante');$('#quien').textContent=USR?USR.nombre+' · '+USR.rol+' · versión 15.6':''}
+function aplicarRol(){const ing=USR&&USR.rol==='ingeniero';document.body.classList.toggle('ing',ing);document.body.classList.toggle('noadm',!USR||USR.rol!=='admin');document.body.classList.toggle('ayu',!!USR&&USR.rol==='ayudante');$('#quien').textContent=USR?USR.nombre+' · '+USR.rol+' · versión 15.7':''}
 function login(msg){document.body.classList.add('out');$('#view').innerHTML=`<h2>Entrar</h2><form id="fl" class="card"><p class="mut">${esc(msg||'Escribe la clave que te dio el administrador. Solo se pide una vez en este celular.')}</p><label>Clave</label><input name="k" autocomplete="off" required><div class="btns"><button class="p">Entrar</button></div></form>`;
   $('#fl').onsubmit=async e=>{e.preventDefault();CLAVE=new FormData(e.target).get('k').trim();await iniciar()}}
 async function iniciar(){document.body.classList.add('out');$('#sub').textContent='Cargando datos…';$('#view').innerHTML='<p class="mut">Cargando datos… (puede tardar unos segundos)</p>';
