@@ -37,9 +37,9 @@ function fichasDe(vid,cod){return fichas.filter(f=>f.valeId===vid&&(!cod||String
 const esPend=f=>!f.estado||f.estado==='Pendiente';
 const esLista=f=>f.estado==='Lista para entregar'||f.estado==='Reparada';
 const esFuera=f=>f.estado==='Entregada'||f.estado==='Devuelta sin reparar';
-const enDiag=f=>f.estado==='Diagnosticada'||f.estado==='En reparación';
+const enDiag=f=>f.estado==='Diagnosticada'||f.estado==='En reparación'||f.estado==='Donante';
 const estTxt=f=>esPend(f)?'Falta registrar':f.estado==='Reparada'?'Lista para entregar':f.estado;
-const estCol=f=>esPend(f)?'var(--red)':esFuera(f)?'var(--mut)':esLista(f)?'var(--grn)':f.estado==='Sin reparación'?'#8a6d00':'#c77700';
+const estCol=f=>esPend(f)?'var(--red)':esFuera(f)?'var(--mut)':esLista(f)?'var(--grn)':f.estado==='Donante'?'#8a4fd1':f.estado==='Sin reparación'?'#8a6d00':'#c77700';
 function diasEnTaller(f){const v=vales.find(x=>x.id===f.valeId);if(!v||!v.fecha)return null;let fin=today();if(f.entregaId){const e=vales.find(x=>x.id===f.entregaId);if(e&&e.fecha)fin=e.fecha}return Math.max(0,Math.round((new Date(fin)-new Date(v.fecha))/864e5))}
 function progreso(v){if(v.tipo==='entrega')return null;const fs=fichasDe(v.id);let tot=0,dg=0;
   if(fs.length){tot=fs.length;dg=fs.filter(f=>!esPend(f)).length;return{tot,dg,ent:fs.filter(esFuera).length}}
@@ -234,7 +234,7 @@ function vLlegada(tipo,lineas){
   $('#fll').onsubmit=async ev=>{ev.preventDefault();const fd=new FormData(ev.target);const lin=[...document.querySelectorAll('#llist [data-lc]')].map(i=>({cat:i.dataset.lc,cant:parseInt(i.value,10)||0})).filter(x=>x.cant>0);
     if(!lin.length){toast('Pon la cantidad de al menos una pieza');return}const btn=ev.target.querySelector('[type=submit]');btn.disabled=true;btn.textContent='Guardando…';
     try{const fecha=String(fd.get('fecha')||today());const fotos=await subirPend('lleg',(inv?'inventario_':'llegada_')+fecha,['Almacén',inv?'Inventario':'Llegadas']);
-      await API('saveLlegada',CLAVE,{tipo,fecha,ref:String(fd.get('ref')||'').trim(),obs:String(fd.get('obs')||'').trim(),lineas:lin,fotos});await recargar();closeModal();view='almacen';render();toast('Guardado en el almacén')}
+      await API('saveLlegada',CLAVE,{tipo,fecha,ref:String(fd.get('ref')||'').trim(),obs:String(fd.get('obs')||'').trim(),lineas:lin,fotos});await recargar();closeModal();view='almacen';render();toast('Guardado en el almacén');if(!inv)avisoLlegada(lin)}
     catch(e){btn.disabled=false;btn.textContent='Guardar en el almacén';toast('No se pudo guardar: '+(e.message||e))}};
 }
 async function aDrive(blob,nombre,ruta){if(!USR||USR.rol==='ingeniero')return;try{const b64=await new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=ko;r.readAsDataURL(blob)});await API('guardarDoc',CLAVE,b64,nombre,ruta,'application/pdf');toast('También quedó guardado en Drive')}catch(e){}}
@@ -271,6 +271,10 @@ const anioFab=f=>{const y=String(f.fabricacion||'').slice(0,4);if(/^20\d\d$/.tes
 const catPor=id=>catalogo.find(c=>c.id===id);
 function lineaDe(k,f){if(k.indexOf('cat:')===0){const c=catPor(k.slice(4))||{};return{key:k,np:c.np||'',desc:c.desc||'(pieza borrada del catálogo)',marca:c.marca||''}}
   return{key:k+(k==='Driver'&&f&&f.driver?'|'+f.driver:''),np:'',desc:k==='Driver'&&f&&f.driver?'Driver '+f.driver:k,marca:''}}
+function avisoLlegada(lin){const fv=f=>(vales.find(v=>v.id===f.valeId)||{}).fecha||'';
+  const bl=lin.map(l=>{const c=catPor(l.cat)||{};const esp=fichas.filter(f=>enDiag(f)&&Number((f.faltantes||{})['cat:'+l.cat])>0).sort((a,b)=>String(fv(a)).localeCompare(String(fv(b))));if(!esp.length)return '';let q=l.cant;
+    return `<div class="card"><b>Llegaron ${l.cant} · ${esc(c.desc||'pieza')}</b><p class="mut" style="margin:4px 0">Las esperan ${esp.length} luminaria${esp.length>1?'s':''}, primero la que lleva más tiempo:</p>${esp.map(f=>{const n=Number(f.faltantes['cat:'+l.cat]);const alc=q>=n;q-=n;return `<div class="falt2" style="grid-template-columns:1fr auto"><span><b>${esc(f.idLum||'')}</b> · ${esc(f.codigo)} · ${n} ${n>1?'piezas':'pieza'}${fv(f)?' · desde '+esc(fFecha(fv(f))):''}${f.estado==='Donante'?' · <span style="color:#8a4fd1">donante</span>':''}</span><span class="pill ${alc?'g':'r'}">${alc?'alcanza':'no alcanza'}</span></div>`}).join('')}</div>`}).filter(Boolean);
+  if(!bl.length)return;openModal(`<h2>¿Quién espera estas piezas?</h2>${bl.join('')}<div class="btns"><button type="button" id="cerrarav">Cerrar</button></div>`);$('#cerrarav').onclick=closeModal}
 function lineasPedido(){const m={};for(const f of fichas.filter(enDiag))for(const [k,n] of Object.entries(f.faltantes||{})){const q=Number(n)||0;if(!q)continue;const l=lineaDe(k,f);const g=m[l.key]||(m[l.key]={...l,cant:0,fotos:[],det:[],mod:{}});g.cant+=q;g.mod[f.codigo]=(g.mod[f.codigo]||0)+q;g.fotos=g.fotos.concat((f.fotosPiezas||{})[k]||[]);g.det.push({id:f.idLum||'',modelo:f.codigo,serie:f.serie||'',vale:(vales.find(v=>v.id===f.valeId)||{}).numero||'',n:q})}
   for(const g of Object.values(m)){const c=g.key.indexOf('cat:')===0?catPor(g.key.slice(4)):null;g.familia=(c&&c.familia)||[...new Set(Object.keys(g.mod).map(fam))].join(', ');g.alm=c?stockDe(c.id):null;g.pedir=Math.max(0,g.cant-(g.alm>0?g.alm:0));g.para=Object.entries(g.mod).map(([c,n])=>c+' ×'+n).join(', ')}
   return Object.values(m).sort((a,b)=>String(a.familia).localeCompare(String(b.familia))||(a.np?0:1)-(b.np?0:1)||a.desc.localeCompare(b.desc))}
@@ -406,7 +410,7 @@ function vFicha(f){
   const fa=f.faltantes||{},fp=f.fotosPiezas||{};for(const k in PEND)if(k!=='vale')delete PEND[k];CUR=f;
   const sel=(n,opts,val)=>`<select name="${n}">${opts.map(o=>`<option ${o===val?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
   const vf=vales.find(v=>v.id===f.valeId)||{};const fm=fam(f.codigo);const dias=diasEnTaller(f);const adm=USR&&USR.rol==='admin';
-  const cab=`<h2>${esc(f.idLum||'Luminaria')} · ${esc(f.codigo)}</h2><p class="mut">${esc(fm)} · vale ${esc(vf.numero||'')} · OT ${esc(otDe(vf))}${dias!=null?' · <b>'+dias+' días en taller</b>':''} · <span style="color:${estCol(f)}">${esc(estTxt(f))}</span></p>
+  const cab=`<h2>${esc(f.idLum||'Luminaria')} · ${esc(f.codigo)}</h2><p class="mut">${esc(fm)} · vale ${esc(vf.numero||'')} · OT ${esc(otDe(vf))}${dias!=null?' · <b>'+dias+' días en taller</b>':''} · <span style="color:${estCol(f)}">${esc(estTxt(f))}</span></p>${(f.deOtras||[]).length?`<div class="warn" style="background:#efe6fb;color:#3d2470">Piezas sacadas de otra luminaria: ${f.deOtras.map(x=>esc(((catPor(x.p)||{}).desc||'pieza')+' ×'+x.n+' de la '+((fichas.find(y=>y.id===x.d)||{}).idLum||'?'))).join(' · ')}</div>`:''}${f.estado==='Donante'?`<div class="warn" style="background:#efe6fb;color:#3d2470"><b>Donante:</b> se le sacaron piezas para otras luminarias. Lo que le falta está en piezas faltantes y entra al pedido.</div>`:''}
   <div class="idlum">${f.idLum?`ID de la luminaria: <b>${esc(f.idLum)}</b><span class="mut">Anótalo con marcador dentro de la luminaria.</span>`:`ID de la luminaria: <b>${esc(idPrevio(vf))}</b><span class="mut">Se confirma al guardar. Anótalo con marcador dentro de la luminaria.</span>`}</div>`;
   const serieHTML=`<label>N° de serie</label><div class="srow"><input name="serie" value="${esc(f.serie)}" inputmode="numeric" autocomplete="off"><label class="scanb"><input type="file" accept="image/*" capture="environment" data-cam="scan" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 9v6M10 9v6M13 9v6M16 9v6"/></svg>Escanear</label></div>
   <div id="scanst" class="mut" style="margin-top:4px">Toca Escanear y apunta al código de barras de la etiqueta o al QR del cuerpo.</div><div id="repe"></div>`;
@@ -422,14 +426,14 @@ function vFicha(f){
     return;
   }
   const fuera=esFuera(f);const estVal=esPend(f)?'Diagnosticada':f.estado==='Reparada'?'Lista para entregar':f.estado;
-  const estados=[['Diagnosticada','Diagnosticada'],['En reparación','En reparación'],['Lista para entregar','Reparada (lista para entregar)'],['Sin reparación','Sin reparación (no tiene arreglo)']];
+  const estados=[['Diagnosticada','Diagnosticada'],['En reparación','En reparación'],['Lista para entregar','Reparada (lista para entregar)'],['Sin reparación','Sin reparación (no tiene arreglo)'],['Donante','Donante (le saqué piezas para otra)']];
   const itRec=(vf.items||[]).filter(i=>String(i.codigo).toUpperCase()===String(f.codigo).toUpperCase()&&(i.faltas||[]).length);
   const famPz=catalogo.filter(c=>c.familia&&c.familia===fm);
   openModal(`${cab}<form id="ff">${serieHTML}
   <div class="row"><div><label>Fabricación (año-mes)</label><input type="month" name="fabricacion" value="${esc(f.fabricacion||fabDe(f.serie))}" ${f.fabricacion?'data-manual="1"':''}><div class="mut" id="fabtxt"></div></div><div><label>Fecha del diagnóstico</label><input type="date" name="fecha" value="${esc(f.fecha||today())}"></div></div>
   <div class="row"><div><label>Driver</label>${driverSelect(f)}</div><div><label>Estado del driver</label>${sel('driverEstado',['OK','Dañado','Falta'],f.driverEstado||'OK')}</div></div>
-  <label>Serie del driver</label><div class="srow"><input name="driverSerie" value="${esc(f.driverSerie||'')}" autocomplete="off" autocapitalize="characters"><label class="scanb"><input type="file" accept="image/*" capture="environment" data-cam="scandrv" hidden><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 9v6M10 9v6M13 9v6M16 9v6"/></svg>Escanear</label></div>
-  <input type="hidden" name="driverUpc" value=""><div id="scandst" class="mut" style="margin-top:4px">Escanea el código grande de la etiqueta (modelo) y el chico del costado (serie).</div>
+  <label>Serie del driver</label><div class="srow"><input name="driverSerie" value="${esc(f.driverSerie||'')}" autocomplete="off" autocapitalize="characters" placeholder="Opcional, si la etiqueta la tiene"></div>
+  <input type="hidden" name="driverUpc" value=""><div id="scandst"></div>
   <div class="row"><div><label>Tarjeta LED</label>${sel('tarjeta',['OK','Dañada','Falta'],f.tarjeta||'OK')}</div><div><label>Óptica</label>${sel('optica',['OK','Dañada','Falta'],f.optica||'OK')}</div></div>
   <label>Resultado (garantía)</label><div class="resg">${RES.map(r=>`<label class="resb" style="--c:${r[1]}"><input type="radio" name="resultado" value="${esc(r[0])}" ${f.resultado===r[0]?'checked':''}><span>${esc(r[0])}</span></label>`).join('')}</div>
   <label class="chk"><input type="checkbox" name="filtracion" value="Sí" ${f.filtracion==='Sí'?'checked':''}> Filtración: le entró agua</label>
@@ -460,10 +464,12 @@ function vFicha(f){
     $('#np_ok').onclick=async()=>{const d=$('#np_d').value.trim();if(!d){toast('Escribe la descripción');return}const b=$('#np_ok');b.disabled=true;b.textContent='Guardando…';
       try{const id=await API('saveCatalogo',CLAVE,{desc:d,np:$('#np_n').value.trim(),marca:$('#np_m').value.trim(),tipo:$('#np_t').value,aplica:f.codigo,familia:$('#np_f').checked?fm:''});const r=await API('getData',CLAVE);catalogo=r.catalogo||catalogo;$('#dlcat').innerHTML=catalogo.map(c=>`<option value="${esc((c.np||'NP pendiente')+' · '+c.desc)}">`).join('');addFila('cat:'+id);$('#nuevaf').innerHTML='';toast('Pieza agregada al catálogo')}catch(e){b.disabled=false;b.textContent='Guardar en el catálogo';toast('No se pudo: '+(e.message||e))}}};
   // piezas usadas al reparar
-  function pintarUsadas(){const box=$('#usad');const es=$('#estsel');if(!box)return;if(!es||es.value!=='Lista para entregar'){box.innerHTML='';return}
-    const prev={};box.querySelectorAll('[data-u]').forEach(i=>prev[i.dataset.u]=i.value);
+  function pintarUsadas(){const box=$('#usad');const es=$('#estsel');if(!box)return;box.onchange=e=>{const s=e.target.dataset&&e.target.dataset.src;if(!s)return;const i=box.querySelector(`[data-don="${CSS.escape(s)}"]`);i.hidden=e.target.value!=='otra';if(!i.hidden)i.focus()};if(!es||es.value!=='Lista para entregar'){box.innerHTML='';return}
+    const prev={},prevD={};box.querySelectorAll('[data-u]').forEach(i=>prev[i.dataset.u]=i.value);box.querySelectorAll('[data-don]').forEach(i=>{const s=box.querySelector(`[data-src="${CSS.escape(i.dataset.don)}"]`);prevD[i.dataset.don]=s&&s.value==='otra'?i.value:''});
     const ks=[...document.querySelectorAll('#ff [data-p]')].filter(i=>i.dataset.p.indexOf('cat:')===0&&Number(i.value)>0).map(i=>[i.dataset.p.slice(4),Number(i.value)]);
-    box.innerHTML=`<div class="card" style="margin-top:10px"><b>Piezas que usaste en la reparación</b><p class="mut" style="margin:4px 0">Se descuentan del almacén al guardar. Corrige la cantidad si usaste menos.</p>${ks.length?ks.map(([id,n])=>{const c=catPor(id)||{};const v=prev[id]!=null?prev[id]:(f.usadas&&f.usadas[id]!=null?f.usadas[id]:n);return `<div class="falt2"><span>${c.np?'<b>'+esc(c.np)+'</b> ':''}${esc(c.desc||'')} <span class="mut">· almacén: ${stockDe(id)}</span></span><input type="number" min="0" inputmode="numeric" data-u="${esc(id)}" value="${esc(v)}"></div>`}).join(''):'<p class="mut">No anotaste piezas faltantes del catálogo, así que no se descuenta nada.</p>'}</div>`}
+    box.innerHTML=`<div class="card" style="margin-top:10px"><b>Piezas que usaste en la reparación</b><p class="mut" style="margin:4px 0">Las del almacén se descuentan al guardar. Si la sacaste de otra luminaria, elige "La saqué de otra luminaria" y pon su ID: a esa se le anota la falta (entra al pedido) y queda como Donante.</p><datalist id="dldon">${fichas.filter(x=>x.id!==f.id&&x.idLum&&!esFuera(x)&&!esLista(x)&&fam(x.codigo)===fam(f.codigo)).sort((a,b)=>(b.estado==='Donante')-(a.estado==='Donante')||(b.estado==='Sin reparación')-(a.estado==='Sin reparación')).map(x=>`<option value="${esc(x.idLum)}">${esc(x.codigo+' · '+estTxt(x))}</option>`).join('')}</datalist>${ks.length?ks.map(([id,n])=>{const c=catPor(id)||{};const v=prev[id]!=null?prev[id]:(f.usadas&&f.usadas[id]!=null?f.usadas[id]:n);const dn=(f.deOtras||[]).find(x=>x.p===id);const dl=dn?(fichas.find(x=>x.id===dn.d)||{}).idLum||'':'';const pv=prevD[id];const don=pv!=null?pv:dl;
+      return `<div class="usr"><div class="falt2"><span>${c.np?'<b>'+esc(c.np)+'</b> ':''}${esc(c.desc||'')} <span class="mut">· almacén: ${stockDe(id)}</span></span><input type="number" min="0" inputmode="numeric" data-u="${esc(id)}" value="${esc(dn&&pv==null&&prev[id]==null?dn.n:v)}"></div>
+      <div class="srow" style="margin:-2px 0 8px"><select data-src="${esc(id)}" style="max-width:52%"><option value="alm">Del almacén</option><option value="otra" ${don?'selected':''}>La saqué de otra luminaria</option></select><input data-don="${esc(id)}" list="dldon" placeholder="ID, ej. 26-002-03" value="${esc(don)}" ${don?'':'hidden'} autocapitalize="characters"></div></div>`}).join(''):'<p class="mut">No anotaste piezas faltantes del catálogo, así que no se descuenta nada.</p>'}</div>`}
   const es=$('#estsel');if(es)es.addEventListener('change',pintarUsadas);$('#faltl').addEventListener('input',pintarUsadas);pintarUsadas();
   const ds=$('#drvsel');ds.addEventListener('change',()=>{const o=$('#drvotro');o.hidden=ds.value!=='__otro';if(!o.hidden)o.focus()});
   const ser=$('#ff [name=serie]');ser.addEventListener('input',()=>pintarSerie(f));
@@ -473,7 +479,9 @@ function vFicha(f){
     const fd=new FormData(ev.target);const o={...f};for(const k of ['serie','fecha','fabricacion','driver','driverSerie','driverUpc','driverEstado','anio','estado','falla','obs','tarjeta','optica','resultado'])o[k]=String(fd.get(k)||'').trim();o.filtracion=fd.get('filtracion')?'Sí':'No';if(o.resultado===RES[4][0])o.filtracion='Sí';
     if(o.driver==='__otro'){o.driver=String(fd.get('driverOtro')||'').trim();if(!o.driver){toast('Escribe el nombre del driver nuevo');return}}
     o.faltantes={};document.querySelectorAll('#ff [data-p]').forEach(i=>{const n=parseInt(i.value,10);if(n>0)o.faltantes[i.dataset.p]=n});
-    if(o.estado==='Lista para entregar'){o.usadas={};document.querySelectorAll('#usad [data-u]').forEach(i=>{const n=parseInt(i.value,10);if(n>0)o.usadas[i.dataset.u]=n});if(!esLista(f))o.fechaRep=today()}else if(!esFuera(f)){o.usadas=null;o.fechaRep=''}
+    if(o.estado==='Lista para entregar'){o.usadas={};o.deOtras=[];let malo='';document.querySelectorAll('#usad [data-u]').forEach(i=>{const n=parseInt(i.value,10);if(!(n>0))return;const id=i.dataset.u;const s=document.querySelector(`#usad [data-src="${CSS.escape(id)}"]`);
+      if(s&&s.value==='otra'){const t=String((document.querySelector(`#usad [data-don="${CSS.escape(id)}"]`)||{}).value||'').trim().toUpperCase();const d=fichas.find(x=>String(x.idLum||'').toUpperCase()===t);if(!d||d.id===f.id){malo=t||'(vacío)';return}o.deOtras.push({p:id,n,d:d.id})}else o.usadas[id]=n});
+      if(malo){toast('No encuentro la luminaria '+malo+'. Revisa el ID de donde sacaste la pieza.');return}if(!esLista(f))o.fechaRep=today()}else if(!esFuera(f)){o.usadas=null;o.deOtras=[];o.fechaRep=''}
     btn.disabled=true;btn.textContent='Guardando…';
     try{if(!o.idLum)o.idLum=await API('nuevoId',CLAVE,otDe(vf));const ruta=['Taller '+tallerDe(vf),'Folio '+otDe(vf),o.idLum];
       o.fotos=[...(f.fotos||[]),...await subirPend('falla',o.idLum+'_falla',ruta)];
@@ -532,7 +540,7 @@ function pedidoPDF(){
   const L=lineasPedido().filter(l=>l.pedir>0);const cols=[[M,28,'No'],[M+28,92,'NP'],[M+120,300,'DESCRIPCIÓN'],[M+420,62,'MARCA'],[M+482,W-M-(M+482),'CANT.']];
   const head=()=>{doc.setFillColor(240,234,230);doc.rect(M,y,W-2*M,18,'F');doc.setFont('helvetica','bold');doc.setFontSize(8.5);cols.forEach(c=>doc.text(c[2],c[0]+4,y+12));y+=18;doc.setFont('helvetica','normal')};
   head();let tot=0;
-  L.forEach((l,i)=>{const lines=doc.splitTextToSize(l.desc,cols[2][1]-8).slice(0,3);const det=doc.splitTextToSize('Para: '+l.para.replace(/×/g,'x')+(l.familia?' · Familia '+l.familia:''),cols[2][1]-8).slice(0,2);const h=12*(lines.length+det.length)+6;
+  L.forEach((l,i)=>{const lines=doc.splitTextToSize(l.desc,cols[2][1]-8).slice(0,3);const ids=l.det.map(x=>x.id).filter(Boolean);const det=doc.splitTextToSize('Para: '+l.para.replace(/×/g,'x')+(l.familia?' · Familia '+l.familia:'')+(ids.length?' · Luminarias: '+ids.join(', '):''),cols[2][1]-8).slice(0,3);const h=12*(lines.length+det.length)+6;
     if(y+h>750){doc.addPage();y=40;head()}doc.setFontSize(8.5);doc.text(String(i+1),cols[0][0]+4,y+12);doc.text(l.np||'NP PENDIENTE',cols[1][0]+4,y+12);doc.text(lines,cols[2][0]+4,y+12);
     doc.setTextColor(110);doc.setFontSize(7.5);doc.text(det,cols[2][0]+4,y+12+12*lines.length);doc.setTextColor(0);doc.setFontSize(8.5);
     doc.text(String(l.marca||''),cols[3][0]+4,y+12);doc.text(String(l.pedir),W-M-6,y+12,{align:'right'});doc.line(M,y+h,W-M,y+h);y+=h;tot+=l.pedir});
@@ -550,7 +558,7 @@ function excel(soloPedido){
   if(!soloPedido){const nec=necesitan();const bajos=stockBajo();
     add('Resumen',[{Dato:'Fecha',Valor:today()},{Dato:'Luminarias en taller',Valor:t.enTaller},{Dato:'Diagnosticadas',Valor:t.diag},{Dato:'Por diagnosticar',Valor:t.porDiag},{Dato:'Piezas faltantes (pedido)',Valor:t.falt},{Dato:'Vales registrados',Valor:vales.length},{Dato:'Piezas con stock bajo',Valor:bajos.length}]);
     add('En taller',Object.entries(t.s).map(([c,n])=>({Codigo:c,Modelo:fam(c),'En taller':n})))}
-  add('Pedido',L.length?L.map((l,i)=>({No:i+1,NP:l.np||'NP PENDIENTE',Descripcion:l.desc,Marca:l.marca,Familia:l.familia,'Para modelos':l.para,'Hace falta':l.cant,'En almacén':l.alm==null?'':l.alm,'A pedir':l.pedir,Fotos:l.fotos.map(link).join(' ')})):SIN);
+  add('Pedido',L.length?L.map((l,i)=>({No:i+1,NP:l.np||'NP PENDIENTE',Descripcion:l.desc,Marca:l.marca,Familia:l.familia,'Para modelos':l.para,'Luminarias que la necesitan':l.det.map(x=>x.id+(x.n>1?' ×'+x.n:'')).filter(Boolean).join(', '),'Hace falta':l.cant,'En almacén':l.alm==null?'':l.alm,'A pedir':l.pedir,Fotos:l.fotos.map(link).join(' ')})):SIN);
   const det=[];L.forEach((l,i)=>l.det.forEach(d=>det.push({No:i+1,NP:l.np||'NP PENDIENTE',Descripcion:l.desc,'ID luminaria':d.id,Modelo:d.modelo,Serie:d.serie,Vale:d.vale,Cant:d.n})));
   if(det.length||soloPedido)add('Pedido detalle',det.length?det:SIN);
   if(!soloPedido)add('Catalogo',catalogo.map(c=>({NP:c.np||'NP PENDIENTE',Descripcion:c.desc,Marca:c.marca,Tipo:c.tipo,Aplica:c.aplica})));
@@ -708,7 +716,7 @@ document.addEventListener('submit',async e=>{if(e.target.id!=='fe')return;e.prev
 
 /* ---------- arranque ---------- */
 async function recargar(){const r=await API('getData',CLAVE);if(r.error)throw new Error(r.error);USR=r.usuario;vales=r.vales;fichas=r.fichas;catalogo=r.catalogo||[];movimientos=r.movimientos||[];modelos=r.modelos||[];drivers=r.drivers||[];loaded={v:true,f:true};aplicarRol()}
-function aplicarRol(){const ing=USR&&USR.rol==='ingeniero';document.body.classList.toggle('ing',ing);document.body.classList.toggle('noadm',!USR||USR.rol!=='admin');document.body.classList.toggle('ayu',!!USR&&USR.rol==='ayudante');$('#quien').textContent=USR?USR.nombre+' · '+USR.rol+' · versión 15.7':''}
+function aplicarRol(){const ing=USR&&USR.rol==='ingeniero';document.body.classList.toggle('ing',ing);document.body.classList.toggle('noadm',!USR||USR.rol!=='admin');document.body.classList.toggle('ayu',!!USR&&USR.rol==='ayudante');$('#quien').textContent=USR?USR.nombre+' · '+USR.rol+' · versión 15.8':''}
 function login(msg){document.body.classList.add('out');$('#view').innerHTML=`<h2>Entrar</h2><form id="fl" class="card"><p class="mut">${esc(msg||'Escribe la clave que te dio el administrador. Solo se pide una vez en este celular.')}</p><label>Clave</label><input name="k" autocomplete="off" required><div class="btns"><button class="p">Entrar</button></div></form>`;
   $('#fl').onsubmit=async e=>{e.preventDefault();CLAVE=new FormData(e.target).get('k').trim();await iniciar()}}
 async function iniciar(){document.body.classList.add('out');$('#sub').textContent='Cargando datos…';$('#view').innerHTML='<p class="mut">Cargando datos… (puede tardar unos segundos)</p>';
